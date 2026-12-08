@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Storage } from "../src/cache.ts";
+import { isAddress, type Snapshot } from "../src/market.ts";
+import { createHandler } from "../src/service.ts";
+
+const pool = "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr";
+const token = "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM";
+const quote = "So11111111111111111111111111111111111111112";
+const now = new Date().toISOString();
+const poolRow = {
+  id: `solana_${pool}`,
+  attributes: {
+    address: pool, name: "Test / SOL", base_token_price_usd: "0.012",
+    price_change_percentage: { h24: "-4.2" }, volume_usd: { h24: "12500" },
+    reserve_in_usd: "8900", pool_created_at: now, transactions: { h1: { buys: 4, sells: 2 } },
+  },
+  relationships: {
+    base_token: { data: { id: `solana_${token}` } },
+    quote_token: { data: { id: `solana_${quote}` } },
+  },
+};
+const tokens = [{ id: `solana_${token}`, attributes: { name: "Test Coin", symbol: "TEST", coingecko_coin_id: "test-coin" } }];
+const risk = { gt_score: 38, mint_authority: "yes", freeze_authority: "no" };
+
+function request(path: string, init?: RequestInit) {
+  return new Request(`http://localhost${path}`, init);
+}
+
+function marketMock(visit?: (url: URL, headers: Headers) => Response | undefined): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(String(input));
+    const overridden = visit?.(url, new Headers(init?.headers));
+    if (overridden) return overridden;
+    if (url.pathname.endsWith("/global")) {
+      return Response.json({ data: { fear_and_greed_index: { value: 41 }, market_cap_change_percentage_24h_usd: -3.1 } });
+    }
+    if (url.pathname.endsWith("/info")) return Response.json({ data: { attributes: risk } });
+    if (url.pathname.endsWith("/ohlcv/hour")) {
+      return Response.json({ data: { attributes: { ohlcv_list: [[2, 2, 3, 1, 3, 5], [1, 2, 3, 1, 2, 4], [3, null, 1, 2, 2, 5]] } } });
+    }
+    if (url.pathname.endsWith("/trades")) {
+      return Response.json({ data: [
+        { attributes: { to_token_address: token, block_timestamp: now, volume_in_usd: "1200", is_anomalous: false } },
+        { attributes: { to_token_address: token, block_timestamp: now, volume_in_usd: "12000", is_anomalous: true } },
+      ] });
+    }
+    return Response.json({ data: [poolRow], included: tokens });
+  };
+}
+
+test("uses live fields and supplies a compact city, chart and district schema", async () => {
+  let trendingCalls = 0;
+  const handler = createHandler({}, undefined, undefined, marketMock((url, headers) => {
+    assert.equal(headers.has("x-cg-pro-api-key"), false);
+    assert.equal(headers.has("x-cg-demo-api-key"), false);
+    if (url.pathname.endsWith("/trending_pools")) trendingCalls++;
+    return undefined;
+  }));
+  const [first, second] = await Promise.all([handler(request("/city")), handler(request("/city"))]);
+  assert.equal(trendingCalls, 1);
+  assert.equal(first.status, 200);
+  assert.equal(second.headers.get("X-Pulse-Cache"), "fresh");
+  const city = await first.json();
+  assert.equal(city.buildings.length, 1);
+  assert.equal(city.source, "geckoterminal");
+  assert.equal(city.attribution, "Data by CoinGecko");
+  assert.equal(city.sky.mood, "fear");
+  assert.equal(city.buildings[0].priceChange24h, -4.2);
+  assert.equal(city.buildings[0].volume24h, 12500);
+  assert.equal(city.buildings[0].name, "Test Coin");
+  assert.equal(city.buildings[0].mintAuthority, true);
+  assert.equal(city.buildings[0].freezeAuthority, false);
+  assert.equal(city.buildings[0].largeBuyUsd, 1200);
+  assert.equal(city.buildings[0].isNew, true);
+  const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
+  assert.equal(detail.token.pool, pool);
+  assert.deepEqual(detail.ohlcv.map((candle: number[]) => candle[0]), [1, 2]);
+  assert.equal(detail.ohlcvCurrency, "usd");
+  assert.equal(detail.ohlcvSource, "pool");
+  const district = await (await handler(request(`/district?tokens=${token},${token}`))).json();
+  assert.equal(district.buildings.length, 1);
+  assert.equal(district.buildings[0].token, token);
+});
+
+test("uses listed-coin candles when the pool chart is rate limited and keeps volume absent", async () => {
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const handler = createHandler({}, undefined, undefined, marketMock((url) => {
+    if (url.pathname.endsWith("/ohlcv/hour")) return new Response(null, { status: 429 });
+    if (url.pathname.endsWith("/coins/test-coin/ohlc")) {
+      assert.equal(url.searchParams.get("vs_currency"), "usd");
+      assert.equal(url.searchParams.get("days"), "1");
+      return Response.json([[hour - 1_800_000, 10, 17, 9, 15], [hour, 15, 18, 12, 16]]);
+    }
+    return undefined;
+  }));
+  const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
+  assert.equal(detail.ohlcvSource, "coin");
+  assert.deepEqual(detail.ohlcv, [[hour / 1_000, 10, 18, 9, 16, null]]);
+});
+
+test("sends secrets only to their configured CoinGecko hosts", async () => {
+  let demoCalls = 0;
+  const handler = createHandler(
+    { COINGECKO_API_KEY: "fixture-pro", COINGECKO_DEMO_API_KEY: "fixture-demo" },
+    undefined, undefined,
+    marketMock((url, headers) => {
+      assert.equal(url.search.includes("fixture"), false);
+      if (url.hostname === "pro-api.coingecko.com") {
+        assert.equal(headers.get("x-cg-pro-api-key"), "fixture-pro");
+        assert.equal(headers.has("x-cg-demo-api-key"), false);
+        return new Response(null, { status: 403 });
+      }
+      if (url.hostname === "api.coingecko.com") {
+        demoCalls++;
+        assert.equal(headers.get("x-cg-demo-api-key"), "fixture-demo");
+      } else {
+        assert.equal(headers.has("x-cg-demo-api-key"), false);
+      }
+      assert.equal(headers.has("x-cg-pro-api-key"), false);
+      return undefined;
+    }),
+  );
+  const response = await handler(request("/city"));
+  assert.equal(response.status, 200);
+  assert.ok(demoCalls > 0);
+  assert.ok(!(await response.text()).includes("fixture"));
+});
+
+test("serves saved city data during upstream faults and exposes cache age in a response header", async () => {
+  const expiredCity: Snapshot = {
+    updatedAt: "2026-12-07T20:00:00.000Z", source: "geckoterminal",
+    sky: { mood: "neutral", fearGreed: null, source: "unavailable", marketChange24h: null },
+    buildings: [],
+  };
+  const storage: Storage = {
+    async read(key) {
+      if (key.endsWith(":city")) return { value: expiredCity, freshUntil: Date.now() - 1, expiresAt: Date.now() + 60_000 };
+    },
+    async write() {},
+  };
+  const unavailable: typeof fetch = async () => new Response(null, { status: 429, headers: { "Retry-After": "10" } });
+  const handler = createHandler({}, storage, undefined, unavailable);
+  const response = await handler(request("/city"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Pulse-Cache"), "stale");
+  assert.equal((await response.json()).updatedAt, expiredCity.updatedAt);
+
+  const cold = await createHandler({}, undefined, undefined, unavailable)(request("/city"));
+  assert.equal(cold.status, 503);
+  assert.ok(cold.headers.get("Retry-After"));
+});
+
+test("limits public routes, validates addresses, and implements HEAD without an output body", async () => {
+  let requests = 0;
+  const handler = createHandler({}, undefined, async (address) => address !== "blocked", marketMock(() => {
+    requests++;
+    return undefined;
+  }));
+  assert.equal(isAddress("11111111111111111111111111111111"), true);
+  assert.equal(isAddress("z".repeat(44)), false);
+  assert.equal((await handler(request("/token/../../global"))).status, 404);
+  assert.equal((await handler(request("/token/~invalid"))).status, 400);
+  assert.equal((await handler(request(`/token/${token}?pool=invalid`))).status, 400);
+  assert.equal((await handler(request(`/district?tokens=${Array(13).fill(token).join(",")}`))).status, 400);
+  assert.equal((await handler(request("/city"), "blocked")).status, 429);
+  assert.equal((await handler(request("/city", { method: "POST" }))).status, 405);
+  const health = await handler(request("/health", { method: "HEAD" }));
+  assert.equal(health.status, 200);
+  assert.equal(await health.text(), "");
+  assert.equal(requests, 0);
+});
+
+test("publishes only the release signing certificate and serves the wallet identity icon", async () => {
+  const handler = createHandler({});
+  const association = await handler(request("/.well-known/assetlinks.json"));
+  assert.equal(association.status, 200);
+  assert.equal(association.headers.get("content-type"), "application/json");
+  const [statement] = await association.json();
+  assert.deepEqual(statement.relation, ["delegate_permission/common.handle_all_urls"]);
+  assert.equal(statement.target.package_name, "com.pulsecity.app");
+  assert.deepEqual(statement.target.sha256_cert_fingerprints, [
+    "6B:18:D2:68:3B:29:38:79:2B:B3:E7:3C:8E:C8:60:42:B0:94:6E:DA:18:86:C5:0D:8A:50:FA:5D:17:BE:3F:BE",
+  ]);
+  const icon = await handler(request("/icon.webp"));
+  assert.equal(icon.headers.get("content-type"), "image/webp");
+  assert.equal(Buffer.from(await icon.arrayBuffer()).subarray(8, 12).toString(), "WEBP");
+});
