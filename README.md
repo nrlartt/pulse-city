@@ -1,0 +1,96 @@
+# Pulse City
+
+Pulse City turns Solana’s long-tail liquidity pools into an interactive 3D Android live wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
+
+[Download the signed APK](https://github.com/nrlartt/pulse-city/releases/download/v1.0.0/pulse-city-v1.0.0.apk) · [Watch the 39-second demo](https://github.com/nrlartt/pulse-city/releases/download/v1.0.0/pulse-city-demo.mp4) · [Live city API](https://pulse-city-production.up.railway.app/city) · [Demo script](docs/demo-script.md)
+
+Built for [Long Tail: Seeker Mobile Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data). Data by CoinGecko.
+
+## Install and test
+
+1. Use an Android 8.0+ device with OpenGL ES 3.0, or an Android Studio emulator. The tested emulator uses Android 15, API 35.
+2. Download `pulse-city-v1.0.0.apk` from the latest release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
+3. Install both on the emulator. Drag the files onto the emulator window or run the commands below. Open Fake Wallet and initialize a test account if prompted.
+
+```sh
+adb install fakewallet-v1-release.apk
+adb install pulse-city-v1.0.0.apk
+```
+
+4. Open **Pulse City** and let the first live snapshot load. Tap a building or select a pool below the preview. See its hourly price, liquidity, volume and available risk signals. Tap **Add to My District**.
+5. Open **My District**, tap **Connect wallet**, and approve authorization in Fake Wallet. Tap **Sign my district**, approve the message, and look for the **Signed** badge. This message signature works with an unfunded test account.
+6. Try **Set as wallpaper**, apply it to the home screen, then return to the launcher. Tap an unobstructed building to open its token card. The in-app city supports the same pool selection. Launcher icons can intercept taps and lock-screen behavior depends on the device.
+7. To test a network transaction, fund only the test account with devnet SOL from the [Solana Devnet Faucet](https://faucet.solana.com/), open **Wallet → Sign and send memo**, and approve the memo. **View transaction in Solana Explorer** opens the signature returned by the wallet. Devnet is the default wallet network.
+
+## Screenshots
+
+<img src="docs/screenshots/city.png" width="214" alt="Live city preview with a storm sky" /> <img src="docs/screenshots/wallpaper.png" width="214" alt="Android home screen with Pulse City live wallpaper" /> <img src="docs/screenshots/token.png" width="214" alt="A token card with hourly data and risk signals" /> <img src="docs/screenshots/district.png" width="214" alt="A watchlist signed with Solana Mobile Fake Wallet" />
+
+The token chart screenshot uses the development Worker with live GeckoTerminal data. The city, launcher wallpaper, and signed district are from the signed APK on Android 15.
+
+## Run from source
+
+Use JDK 21, Android SDK Platform 37.0, Node.js 22.18+, and an API 35 emulator. The project was scaffolded with `npx solana-mobile@latest create pulse-city-scaffold -t kotlin-compose-minimal --skip-git --skip-install --skip-init`, using the [official Solana Mobile templates](https://github.com/solana-mobile/templates/tree/44efac78c3391a896c84e4521917995bc7f057cf/mobile/kotlin-compose-minimal).
+
+```sh
+cd proxy
+npm ci
+cp .env.example .env               # Windows: Copy-Item .env.example .env
+npm run dev                        # Worker at http://127.0.0.1:8787
+```
+
+If you have a paid CoinGecko key, enter it in `proxy/.env` as `COINGECKO_API_KEY`. With a Demo key, set `COINGECKO_DEMO_API_KEY`. The keyless configuration uses public GeckoTerminal pool data and public CoinGecko global data. `npm start` is a Node alternative that loads the same `.env`. The file is ignored by Git. Keep production credentials in the hosting provider’s secret store.
+
+In the repo root, in a second terminal:
+
+```sh
+./gradlew assembleDebug testDebugUnitTest
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+Use `gradlew.bat` in PowerShell. The debug APK reaches the host’s proxy through `http://10.0.2.2:8787` from an emulator. The release APK uses the hosted HTTPS proxy. To set a different host, export `PULSE_PROXY_URL=https://your-proxy.example` before building. On Windows, `scripts/release.ps1` creates or reuses a locally stored signing key and builds the signed release. Keep its signing key available to install updates with the same package identity.
+
+### Deploy the proxy
+
+From `proxy/`, use `npx wrangler secret put COINGECKO_API_KEY` for a paid key or `npx wrangler secret put COINGECKO_DEMO_API_KEY` for a Demo key, followed by `npm run deploy`. `npm run check` and `npm test` verify the Worker and portable Node adapter. The public demo runs the same proxy on Railway using `proxy/Dockerfile`. Set the credential as a Railway service variable for that deployment. The Android app receives only the proxy’s base URL and public market data.
+
+## How CoinGecko API is used
+
+| Endpoint | Effect in Pulse City |
+| --- | --- |
+| `/onchain/networks/solana/trending_pools` | Supplies active buildings. 24-hour volume controls log-scaled height, liquidity controls footprint, 24-hour return controls color and emission, and buy/sell counts control roof particles. |
+| `/onchain/networks/solana/new_pools` | Adds new pools with scaffold geometry. Higher volume moves buildings toward the center. |
+| `/onchain/pools/megafilter` | Adds qualifying Solana pools when the configured plan supports it. |
+| `/onchain/networks/solana/tokens/{address}/info` | Supplies available GT Score and token authorities for risk badges, cracks, and subtle motion. Missing security fields appear as unavailable. |
+| `/onchain/networks/solana/pools/{pool}/trades` | Samples recent trades, allowing a sufficiently large recent buy to trigger a roof flare. |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | Supplies hourly closes for the chosen pool’s chart. |
+| `/coins/{id}/ohlc` | Supplies aggregate coin OHLC when a listed token’s pool history is unavailable. The chart identifies this data source. |
+| `/onchain/networks/solana/tokens/{address}/pools` | Finds pools for deep links and watchlist tokens outside the current city. |
+| `/global/fear_and_greed_chart` · `/global` | Sets storm, clear, or sunset from Fear & Greed when available, with 24-hour global market-cap change as the fallback. |
+
+The proxy caches city snapshots for 90 seconds and token security metadata for 30 minutes. Cached snapshots keep their original timestamp. Missing upstream data and shared keyless rate limits can leave individual metrics or the hourly chart unavailable. Android keeps the last valid snapshot on disk so the wallpaper remains available offline. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
+
+## How Solana Mobile is used
+
+- **Mobile Wallet Adapter.** The official Kotlin template’s Seeker Connect SDK uses MWA for wallet authorization, signing the current district, and signing and submitting a Solana Memo transaction. Mainnet is available in Settings. Market pools always follow Solana mainnet. The production host serves a Digital Asset Links statement for the release signing certificate. [Solana Mobile MWA guide](https://docs.solanamobile.com/android-native/using_mobile_wallet_adapter)
+- **Native live wallpaper.** A `WallpaperService` and the in-app preview share an instanced OpenGL ES 3 renderer. Launcher offsets affect parallax. Draws pause offscreen, target 30 fps, and refresh market data at the configured visible interval. Android’s 15-minute WorkManager minimum applies in the background.
+- **Seeker Genesis Token.** The connected address is checked on mainnet against Token-2022 group and metadata-pointer data. Holders can select **Neon Night**. The default themes work with any compatible wallet. [SGT verification](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token)
+
+```mermaid
+flowchart LR
+    CG[CoinGecko and GeckoTerminal] --> Proxy[Worker API and cache]
+    Proxy --> Repo[Android repository and disk cache]
+    Repo --> Preview[Compose and OpenGL preview]
+    Repo --> Wallpaper[OpenGL WallpaperService]
+    Wallpaper -->|Pool deep link| Card[Token card and My District]
+    Preview --> Card
+    Card --> MWA[Mobile Wallet Adapter]
+    MWA --> Wallet[Solana wallet]
+    Wallet --> Solana[Solana devnet or mainnet]
+```
+
+The low-poly meshes are under [`app/src/main/assets/models`](app/src/main/assets/models). See the [model export instructions](app/src/main/assets/models/README.md) and [implementation decisions](docs/decisions.md).
+
+## Release verification
+
+On Android 15, the signed APK loaded a live city, applied the home-screen wallpaper, opened a matching pool from a wallpaper tap, connected to Solana Mobile Fake Wallet, and persisted a signed district. Fake Wallet signed the devnet memo payload and Devnet RPC reached fee-payer validation. The unfunded test account could not pay the network fee, so the run produced no confirmed memo. Seeker Genesis Token parsing was checked against mainnet account data and unit tests. Physical Seeker theme unlock remains unverified.

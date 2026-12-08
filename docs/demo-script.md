@@ -1,0 +1,19 @@
+# Pulse City demo
+
+Record up to three minutes in portrait on an Android device or emulator with an MWA-compatible wallet. Set Pulse City as the live wallpaper, leave the wallet disconnected, and let the city load a fresh market snapshot before starting. Keep the CoinGecko attribution visible in the city and token views. Use devnet and a funded **test** wallet if showing the optional memo. Keep recovery phrases and credentials out of frame.
+
+| Time | On screen | Narration |
+| --- | --- | --- |
+| 0:00–0:24 | Wake the device on the lock screen and unlock to the home screen. Show the installed live wallpaper in motion. | “Pulse City brings Solana's long-tail market to the Android home screen. Every building represents a liquidity pool, with data from CoinGecko.” |
+| 0:24–0:52 | Swipe across a launcher page to show parallax. Hold on a busy pool. If a recent qualifying buy is available, capture its roof flare. Show the smaller activity particles and a new pool at the edge. | “Taller buildings have more 24-hour trading volume. A wider base means more liquidity. Teal and red show the direction of the price move. Roof particles show activity, and a large recent buy can trigger a flare.” |
+| 0:52–1:20 | Tap a building in a clear area of the home screen. Let the token card load, then show price, change, volume, liquidity, the hourly price chart and risk when available. Add the token to My District. | “I can go from seeing activity to inspecting the pool with one tap. The card shows the last 24 hours and flags available security signals. I can keep this token in my own district.” |
+| 1:20–2:08 | Open My District, connect through the wallet prompt and return. Tap the district signing button, approve `I own this district` in the wallet and show the signed state after returning. | “My District groups the pools I follow. I connect through Solana Mobile and sign an ownership message with the wallet. The message identifies my address, network and watchlist.” |
+| 2:08–2:33 | On devnet, open Wallet and send a test memo if the test wallet has SOL for the network fee. Show the returned signature, or use this time to show the highlighted watchlist block. | “The wallet can also sign and submit a memo on devnet. The network fee is shown before approval.” |
+| 2:33–3:00 | Return to the wallpaper. If sentiment changed during recording, show both states with their source visible. Otherwise insert a short development capture labeled **Simulated sentiment · same city snapshot** and show the rainy sky. End on the wallpaper. | “The city keeps the same market geometry as sentiment changes. When the sentiment source reaches the fear threshold, the skyline turns stormy. Pulse City updates the city as market data arrives.” |
+
+## Capture notes
+
+- The live wallpaper follows Android's launcher and lock-screen support. On an emulator that shows the live wallpaper only on the home screen, use the lock screen for the wake-and-unlock shot and reveal the city just after unlocking. Use the interactive City preview as a fallback if a launcher intercepts the tap.
+- Roof flares require a recent qualifying trade from the sampled pools. When no flare is available, show the regular roof particles and keep the spoken description conditional.
+- The sky uses Fear & Greed when available, with fear at 45 or below. The fallback enters fear when the 24-hour global market-cap change is −1.5% or lower. For a labeled development capture, serve a saved market snapshot to the debug app on its local proxy and change only `sky` to `{"fearGreed":35,"mood":"fear","source":"fear-greed","marketChange24h":null}`. Keep the original timestamp and label the simulated input throughout the shot.
+- The message signature works without a funded account. A devnet memo needs test SOL for the transaction fee. Include a signature or explorer view when showing a successful submission.

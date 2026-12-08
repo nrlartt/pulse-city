@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# WorkManager opens its Room implementation and constructs workers by class name.
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    <init>();
+}
+-keep class com.pulsecity.app.data.CityRefreshWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}
