@@ -7,7 +7,23 @@ data class CitySnapshot(
     val updatedAt: String,
     val sky: CitySky,
     val buildings: List<CityBuilding>,
+    val marketSource: MarketSource? = null,
 )
+
+enum class MarketSource(val credit: String, val url: String) {
+    CoinGecko("Powered by CoinGecko API", "https://www.coingecko.com/en/api/"),
+    GeckoTerminal("Powered by GeckoTerminal", "https://www.geckoterminal.com/"),
+    Mixed("CoinGecko API · GeckoTerminal", "https://www.coingecko.com/en/api/");
+
+    companion object {
+        internal fun parse(value: String?) = when (value) {
+            "coingecko" -> CoinGecko
+            "geckoterminal" -> GeckoTerminal
+            "mixed" -> Mixed
+            else -> null
+        }
+    }
+}
 
 data class CitySky(
     val fearGreed: Int?,
@@ -36,6 +52,7 @@ data class CityBuilding(
     val largeBuyUsd: Double? = null,
     val poolCreatedAt: String? = null,
     val largeBuyAt: String? = null,
+    val marketSource: MarketSource? = null,
 )
 
 data class Candle(
@@ -67,9 +84,28 @@ data class CitySettings(
     val refreshMinutes: Int = 5,
     val chain: String = "solana:devnet",
     val seekerUnlocked: Boolean = false,
+    val localWeatherEnabled: Boolean = false,
+    val reduceMotion: Boolean = false,
 ) {
     val effectiveTheme: String
         get() = if (theme == "neon" && !seekerUnlocked) "market" else theme
+}
+
+internal enum class WallpaperStyle(val key: String, val title: String, val description: String) {
+    Market("market", "Market Pulse", "A skyline that follows market sentiment."),
+    Harbor("harbor", "Golden Harbor", "Warm light across a coastal twilight."),
+    Blueprint("blueprint", "Blueprint", "Cool contours and a luminous grid."),
+    Night("night", "Midnight", "A dark skyline with softer highlights."),
+    Neon("neon", "Neon Night", "Electric violet for verified Seeker holders."),
+    Aurora("aurora", "Aurora Fjord", "A northern harbor lit by jade aurora and glacial ice."),
+    Porcelain("porcelain", "Porcelain Dawn", "A cobalt garden on glazed terraces beneath an ink-wash dawn."),
+    Eclipse("eclipse", "Eclipse Atlas", "An obsidian city on bronze terraces under an annular eclipse."),
+    Coast("coast", "Pacific Coast", "A harbor beside forested cliffs and coastal mist."),
+    Alpine("alpine", "Alpine Lake", "A lakeside city below layered peaks and mountain haze.");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: Market
+    }
 }
 
 data class CityRefreshStatus(
@@ -92,6 +128,7 @@ internal fun JSONObject.toCitySnapshot(): CitySnapshot {
             marketChange24h = sky.number("marketChange24h"),
         ),
         buildings = getJSONArray("buildings").toBuildings(40),
+        marketSource = MarketSource.parse(text("source")),
     )
 }
 
@@ -138,6 +175,7 @@ private fun JSONObject.toBuilding(): CityBuilding? {
         largeBuyUsd = nonNegative("largeBuyUsd"),
         poolCreatedAt = text("poolCreatedAt"),
         largeBuyAt = text("largeBuyAt"),
+        marketSource = MarketSource.parse(text("source")),
     )
 }
 

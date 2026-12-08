@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="pulse_widget_inset_vertical">5dp</dimen>
+    <dimen name="pulse_widget_header_height">18dp</dimen>
+    <dimen name="pulse_widget_pool_height">22dp</dimen>
+    <dimen name="pulse_widget_row_gap">2dp</dimen>
+</resources>

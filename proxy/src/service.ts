@@ -32,9 +32,9 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
         return sky;
       }).then(({ value }) => value).catch(() => emptySky),
     ]);
-    const trendingRows = poolRows(trending?.data);
-    const newRows = poolRows(discovery?.data);
-    const filteredRows = poolRows(filtered);
+    const trendingRows = poolRows(trending?.data).map((pool) => ({ ...pool, source: trending?.source }));
+    const newRows = poolRows(discovery?.data).map((pool) => ({ ...pool, source: discovery?.source }));
+    const filteredRows = poolRows(filtered).map((pool) => ({ ...pool, source: "coingecko" as const }));
     const pools = mergePools(trendingRows, newRows, filteredRows);
     if (pools.length === 0) throw new UpstreamError(503);
 
@@ -42,7 +42,8 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
       readCityRisk(pools),
       readCityTrades(pools),
     ]);
-    const source = [trending?.source, discovery?.source].includes("coingecko") || filteredRows.length ? "coingecko" : "geckoterminal";
+    const providers = new Set(pools.map((pool) => pool.source));
+    const source = providers.size > 1 ? "mixed" : providers.has("coingecko") ? "coingecko" : "geckoterminal";
     return {
       updatedAt: new Date().toISOString(),
       source,
@@ -118,10 +119,11 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
     const { value } = await cache.get(key, cityLifetime, cityStaleLifetime, async () => {
       const primary = pool ? await market.onchain(`${networkPath}/pools/${pool}`, includeTokens).catch(() => undefined) : undefined;
       const direct = poolRows(primary?.data, address)[0];
-      if (direct) return direct;
+      if (direct) return { ...direct, source: primary?.source };
       try {
         const result = await market.onchain(`${networkPath}/tokens/${address}/pools`, includeTokens);
-        return poolRows(result.data, address)[0] ?? null;
+        const match = poolRows(result.data, address).find((item) => !pool || item.pool === pool);
+        return match ? { ...match, source: result.source } : null;
       } catch (error) {
         if (error instanceof UpstreamError && error.status === 404) return null;
         throw error;

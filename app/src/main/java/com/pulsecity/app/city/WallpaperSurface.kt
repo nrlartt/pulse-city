@@ -13,10 +13,14 @@ import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-internal class WallpaperSurface(private val city: CityRenderer) {
-    private val thread = HandlerThread("pulse-wallpaper-gl").apply { start() }
+internal class WallpaperSurface(
+    private val city: CityRenderer,
+    threadName: String = "pulse-wallpaper-gl",
+    private val frameIntervalMillis: Long = FRAME_INTERVAL_MS,
+) {
+    private val thread = HandlerThread(threadName).apply { start() }
     private val handler = Handler(thread.looper)
-    private var visible = false
+    @Volatile private var visible = false
     private var nativeSurface: Surface? = null
     private var width = 0
     private var height = 0
@@ -41,7 +45,11 @@ internal class WallpaperSurface(private val city: CityRenderer) {
                 if (visible && retries++ < 2) handler.postDelayed(this, 300)
                 return
             }
-            if (visible) handler.postDelayed(this, (FRAME_INTERVAL_MS - SystemClock.uptimeMillis() + start).coerceAtLeast(0))
+            if (visible) {
+                val next = if (city.source.reduceMotion) 60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L)
+                    else (frameIntervalMillis - SystemClock.uptimeMillis() + start).coerceAtLeast(0)
+                handler.postDelayed(this, next)
+            }
         }
     }
 
@@ -54,20 +62,20 @@ internal class WallpaperSurface(private val city: CityRenderer) {
             this.height = height
             retries = 0
             if (context != EGL_NO_CONTEXT) city.resize(width, height)
-            reschedule(drawOnce = true)
+            reschedule()
         }
     }
 
     fun setVisible(visible: Boolean) {
+        this.visible = visible
         handler.post {
-            this.visible = visible
-            if (visible) retries = 0
+            if (this.visible) retries = 0
             reschedule()
         }
     }
 
     fun redraw() {
-        handler.post { reschedule(drawOnce = true) }
+        handler.post { reschedule() }
     }
 
     fun detach() {
@@ -90,9 +98,23 @@ internal class WallpaperSurface(private val city: CityRenderer) {
         thread.quitSafely()
     }
 
-    private fun reschedule(drawOnce: Boolean = false) {
+    fun closeAsync(onClosed: () -> Unit) {
+        if (!handler.post {
+                try {
+                    handler.removeCallbacks(frame)
+                    nativeSurface = null
+                    releaseContext()
+                } finally {
+                    onClosed()
+                    thread.quitSafely()
+                }
+            }
+        ) onClosed()
+    }
+
+    private fun reschedule() {
         handler.removeCallbacks(frame)
-        if (nativeSurface != null && (visible || drawOnce)) handler.post(frame)
+        if (nativeSurface != null && visible) handler.post(frame)
     }
 
     private fun initialize(target: Surface) {

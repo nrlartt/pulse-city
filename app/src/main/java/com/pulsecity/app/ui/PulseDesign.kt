@@ -1,17 +1,21 @@
 package com.pulsecity.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,67 +25,99 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as PathStroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulsecity.app.WalletUiState
+import com.pulsecity.app.R
 import com.pulsecity.app.data.CityBuilding
+import com.pulsecity.app.data.MarketSource
+import com.pulsecity.app.data.WEATHER_SOURCE_URL
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
-internal val Ink = Color(0xFF0A1220)
-internal val Panel = Color(0xFF121F30)
-internal val Stroke = Color(0xFF293B50)
-internal val Cloud = Color(0xFFEAF1FA)
-internal val Muted = Color(0xFFA7BBCE)
-internal val Mint = Color(0xFF61EAC9)
-internal val Coral = Color(0xFFFF907F)
-internal val Amber = Color(0xFFF5C67D)
-internal val Lavender = Color(0xFFB3A6FF)
-internal val CardShape = RoundedCornerShape(22.dp)
+internal val Ink = Color(0xFF101212)
+internal val Panel = Color(0xFF191D1F)
+internal val Stroke = Color(0xFF30383A)
+internal val Cloud = Color(0xFFF0EFE8)
+internal val Muted = Color(0xFFA9B1AD)
+internal val Mint = Color(0xFF74F0C4)
+internal val Coral = Color(0xFFFF9A8A)
+internal val Amber = Color(0xFFF0C17C)
+internal val Lavender = Color(0xFFC4B8F6)
+internal val CardShape = RoundedCornerShape(16.dp)
 
-internal enum class PulseTab { City, District, Wallet, Settings }
+private val Manrope = FontFamily(listOf(400, 500, 600, 700, 800).map { weight ->
+    Font(R.font.manrope, weight = FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+})
+
+internal val PulseTypography = Typography().run {
+    copy(
+        bodyLarge = bodyLarge.copy(fontFamily = Manrope),
+        bodyMedium = bodyMedium.copy(fontFamily = Manrope),
+        bodySmall = bodySmall.copy(fontFamily = Manrope),
+        titleLarge = titleLarge.copy(fontFamily = Manrope, fontWeight = FontWeight.Bold),
+        titleMedium = titleMedium.copy(fontFamily = Manrope),
+        labelLarge = labelLarge.copy(fontFamily = Manrope),
+    )
+}
+
+internal enum class PulseTab(val label: String) {
+    City("City"), Radar("Radar"), District("District"), Wallpapers("Styles"), Settings("Settings"), Wallet("Wallet")
+}
+
+private val navigationTabs = PulseTab.entries.filter { it != PulseTab.Wallet }
 
 @Composable
 internal fun PulseHeader(wallet: WalletUiState, onWallet: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).background(Mint, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-            Glyph(PulseTab.City, Ink, Modifier.size(23.dp))
+        val iconShape = RoundedCornerShape(9.dp)
+        Box(Modifier.size(32.dp).background(Panel, iconShape).border(1.dp, Stroke, iconShape),
+            contentAlignment = Alignment.Center) {
+            Glyph(PulseTab.City, Mint, Modifier.size(20.dp))
         }
-        Text("Pulse City", Modifier.padding(start = 11.dp).weight(1f), color = Cloud,
-            fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.9).sp)
+        Text("Pulse City", Modifier.padding(start = 9.dp, end = 8.dp).weight(1f), color = Cloud,
+            fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.65).sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         Credential(wallet.address?.let(::shortAddress) ?: "Wallet", onWallet, wallet.address != null)
     }
 }
 
 @Composable
 internal fun PulseNavigation(selected: PulseTab, onSelect: (PulseTab) -> Unit) {
-    Column(Modifier.background(Ink).navigationBarsPadding()) {
+    Column(Modifier.background(Panel).navigationBarsPadding()) {
         HorizontalDivider(color = Stroke)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            PulseTab.entries.forEach { tab ->
-                val color = if (tab == selected) Mint else Muted
+        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 2.dp)) {
+            navigationTabs.forEach { tab ->
+                val active = tab == selected
                 Column(
-                    Modifier.weight(1f).height(57.dp).clickable(role = Role.Tab) { onSelect(tab) },
+                    Modifier.weight(1f).heightIn(min = 51.dp).selectable(active, role = Role.Tab, onClick = { onSelect(tab) })
+                        .padding(vertical = 3.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
-                        Modifier.size(45.dp, 29.dp).background(
-                            if (tab == selected) Mint.copy(alpha = 0.14f) else Color.Transparent,
-                            RoundedCornerShape(11.dp),
+                        Modifier.size(38.dp, 24.dp).background(
+                            if (active) Mint.copy(alpha = .12f) else Color.Transparent,
+                            RoundedCornerShape(8.dp),
                         ),
                         contentAlignment = Alignment.Center,
-                    ) { Glyph(tab, color, Modifier.size(19.dp)) }
-                    Text(tab.name, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ) { Glyph(tab, if (active) Mint else Muted, Modifier.size(18.dp)) }
+                    Text(tab.label, color = if (active) Cloud else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -89,7 +125,7 @@ internal fun PulseNavigation(selected: PulseTab, onSelect: (PulseTab) -> Unit) {
 }
 
 @Composable
-private fun Glyph(tab: PulseTab, color: Color, modifier: Modifier) {
+internal fun Glyph(tab: PulseTab, color: Color, modifier: Modifier) {
     Canvas(modifier) {
         val step = size.width / 24f
         val line = 1.7f * step
@@ -104,6 +140,25 @@ private fun Glyph(tab: PulseTab, color: Color, modifier: Modifier) {
                 segment(15f, 4f, 15f, 19f); segment(15f, 11f, 20f, 11f)
                 segment(20f, 11f, 20f, 19f)
                 segment(12f, 8f, 12f, 9f); segment(12f, 13f, 12f, 14f)
+            }
+            PulseTab.Radar -> {
+                val center = Offset(12f * step, 12f * step)
+                drawCircle(color, 8.5f * step, center, style = PathStroke(line))
+                drawCircle(color.copy(alpha = .65f), 4.6f * step, center, style = PathStroke(line * .8f))
+                segment(12f, 12f, 18.3f, 5.7f)
+                drawCircle(color, 1.7f * step, Offset(8.7f * step, 15.5f * step))
+            }
+            PulseTab.Wallpapers -> {
+                val path = Path().apply {
+                    moveTo(4f * step, 4f * step)
+                    lineTo(20f * step, 4f * step)
+                    lineTo(20f * step, 20f * step)
+                    lineTo(4f * step, 20f * step)
+                    close()
+                }
+                drawPath(path, color, style = PathStroke(line))
+                drawCircle(color, 1.4f * step, Offset(15.5f * step, 8.5f * step))
+                segment(4f, 17f, 9f, 11f); segment(9f, 11f, 15f, 17f); segment(15f, 17f, 20f, 12f)
             }
             PulseTab.District -> {
                 val path = Path().apply {
@@ -137,51 +192,69 @@ private fun Glyph(tab: PulseTab, color: Color, modifier: Modifier) {
 @Composable
 internal fun Credential(text: String, onClick: () -> Unit, active: Boolean) {
     Row(
-        Modifier.border(1.dp, Stroke, RoundedCornerShape(13.dp))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 2.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(6.dp).background(if (active) Mint else Muted, RoundedCornerShape(6.dp)))
-        Text(text, color = if (active) Mint else Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        val shape = RoundedCornerShape(12.dp)
+        Row(Modifier.background(Panel, shape).border(1.dp, Stroke, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (active) Box(Modifier.size(6.dp).background(Mint, RoundedCornerShape(6.dp)))
+            else Glyph(PulseTab.Wallet, Muted, Modifier.size(15.dp))
+            Text(text, color = Cloud, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
 internal fun Tag(text: String, color: Color = Mint) {
-    Text(text, Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-        .padding(horizontal = 8.dp, vertical = 4.dp), color = color,
-        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontSize = 10.sp,
+    Text(text, Modifier.background(color.copy(alpha = 0.11f), RoundedCornerShape(6.dp))
+        .padding(horizontal = 7.dp, vertical = 3.dp), color = color,
+        fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-internal fun Label(text: String, color: Color = Muted) {
-    Text(text, color = color, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-        fontWeight = FontWeight.Medium, letterSpacing = 1.1.sp)
+internal fun Label(text: String, color: Color = Muted, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, color = color, fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
 }
 
 @Composable
 internal fun ScreenTitle(title: String, subtitle: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = Cloud, fontSize = 36.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-1.6).sp)
+        Text(title, Modifier.semantics { heading() }, color = Cloud, fontSize = 34.sp, lineHeight = 38.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = (-1.35).sp)
         subtitle?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, color = Cloud, fontSize = 21.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.SemiBold)
+    Text(text, Modifier.semantics { heading() }, color = Cloud, fontSize = 20.sp, letterSpacing = (-0.42).sp,
+        fontWeight = FontWeight.Bold)
 }
 
 @Composable
-internal fun Credit(modifier: Modifier = Modifier) {
-    Text("Data by CoinGecko", modifier, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+internal fun Credit(modifier: Modifier = Modifier, source: MarketSource? = null) {
+    val links = LocalUriHandler.current
+    val provider = source ?: MarketSource.CoinGecko
+    Text(provider.credit, modifier.clickable { runCatching { links.openUri(provider.url) } }, color = Muted,
+        fontSize = 11.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+internal fun WeatherCredit(modifier: Modifier = Modifier) {
+    val links = LocalUriHandler.current
+    Text("Open-Meteo ↗", modifier.clickable { runCatching { links.openUri(WEATHER_SOURCE_URL) } },
+        color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(13.dp),
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(11.dp),
         colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
         Text(text, fontWeight = FontWeight.Bold)
     }
@@ -189,7 +262,8 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
 
 @Composable
 internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(13.dp)) {
+    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(11.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cloud), border = BorderStroke(1.dp, Stroke)) {
         Text(text, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -204,19 +278,19 @@ internal fun PanelCard(modifier: Modifier = Modifier, content: @Composable Colum
 internal fun PoolRow(building: CityBuilding, onClick: () -> Unit) {
     val tint = changeColor(building.priceChange24h)
     Row(
-        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(37.dp).background(tint.copy(alpha = 0.13f), RoundedCornerShape(11.dp)),
+        Box(Modifier.size(36.dp).background(Ink, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center) {
-            Text(building.symbol.take(2).uppercase(Locale.ROOT), color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(building.symbol.take(2).uppercase(Locale.ROOT), color = Cloud, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.weight(1f)) {
             Text(building.symbol, color = Cloud, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(building.name, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (building.isNew) Tag("NEW", Amber)
+        if (building.isNew) Tag("New", Amber)
         Text(change(building.priceChange24h), color = tint, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
     }
 }

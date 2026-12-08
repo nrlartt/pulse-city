@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/pulse_widget_description"
+    android:initialLayout="@layout/pulse_widget"
+    android:minWidth="180dp"
+    android:minHeight="50dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="1"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="50dp"
+    android:maxResizeWidth="500dp"
+    android:maxResizeHeight="102dp"
+    android:previewLayout="@layout/pulse_widget"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

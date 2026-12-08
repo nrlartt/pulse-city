@@ -1,5 +1,6 @@
 package com.pulsecity.app
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -12,6 +13,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,22 +30,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withStarted
 import com.pulsecity.app.city.PulseWallpaperService
+import com.pulsecity.app.data.WeatherStore
 import com.pulsecity.app.data.solanaAddress
 import com.pulsecity.app.ui.*
+import com.pulsecity.app.widget.PulseWidgetProvider
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
 
 class MainActivity : ComponentActivity() {
     private var deepLink by mutableStateOf<Pair<String, String?>?>(null)
+    private var openRadar by mutableStateOf(false)
+    private val weatherStore by lazy { WeatherStore.get(applicationContext) }
+    private val weatherPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) updateWeatherArea()
+        else Toast.makeText(this, "Location permission was denied. You can choose a city instead.", Toast.LENGTH_LONG).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         deepLink = tokenFrom(intent)
+        openRadar = intent.action == PulseWidgetProvider.ACTION_OPEN_RADAR
         val transparent = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(SystemBarStyle.dark(transparent), SystemBarStyle.dark(transparent))
         setContent {
@@ -51,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 primary = Mint, onPrimary = Ink, background = Ink, onBackground = Cloud,
                 surface = Panel, onSurface = Cloud, onSurfaceVariant = Muted, outline = Stroke,
                 error = Coral,
-            )) {
+            ), typography = PulseTypography) {
                 val model: MainViewModel = viewModel()
                 val store = model.store
                 val snapshot by store.snapshot.collectAsState()
@@ -60,20 +77,35 @@ class MainActivity : ComponentActivity() {
                 val districtBuildings by store.districtBuildings.collectAsState()
                 val refresh by store.refreshStatus.collectAsState()
                 val wallet by model.wallet.collectAsState()
+                val conditions by weatherStore.state.collectAsState()
                 var tab by rememberSaveable { mutableStateOf(PulseTab.City.name) }
                 var token by rememberSaveable { mutableStateOf<String?>(null) }
                 var pool by rememberSaveable { mutableStateOf<String?>(null) }
                 var memoPrompt by remember { mutableStateOf(false) }
                 val currentTab = PulseTab.valueOf(tab)
+                val tabs = rememberSaveableStateHolder()
 
                 LaunchedEffect(store) {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { store.refreshWhileVisible() }
+                }
+                LaunchedEffect(settings.localWeatherEnabled) {
+                    if (settings.localWeatherEnabled) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { weatherStore.refreshWhileVisible() }
+                    }
                 }
                 LaunchedEffect(deepLink) {
                     deepLink?.let { (address, poolAddress) ->
                         token = address
                         pool = poolAddress
                         deepLink = null
+                    }
+                }
+                LaunchedEffect(openRadar) {
+                    if (openRadar) {
+                        token = null
+                        pool = null
+                        tab = PulseTab.Radar.name
+                        openRadar = false
                     }
                 }
                 LaunchedEffect(currentTab, district.tokens) {
@@ -106,33 +138,60 @@ class MainActivity : ComponentActivity() {
                                 address = activeToken,
                                 initial = snapshot?.buildings?.firstOrNull {
                                     it.token == activeToken && (pool == null || it.pool == pool)
-                                } ?: districtBuildings.firstOrNull { it.token == activeToken },
+                                } ?: districtBuildings.firstOrNull { it.token == activeToken && (pool == null || it.pool == pool) },
                                 watched = activeToken in district.tokens,
                                 wallet = wallet,
+                                marketSource = snapshot?.marketSource,
+                                snapshotTime = snapshot?.updatedAt,
                                 onBack = { token = null; pool = null },
                                 load = { store.token(activeToken, pool) },
-                                onWatch = { store.toggleWatch(activeToken) },
+                                onWatch = {
+                                    if (activeToken !in district.tokens && district.tokens.size >= com.pulsecity.app.data.CityStore.MAX_DISTRICT_TOKENS) {
+                                        Toast.makeText(this@MainActivity, "My District has 12 tokens. Remove one to add another.", Toast.LENGTH_LONG).show()
+                                    } else store.toggleWatch(activeToken)
+                                },
+                                onShare = { brief -> PoolShare.open(this@MainActivity, brief) },
                                 onWallet = {
                                     if (wallet.address == null) model.connect(this@MainActivity) else memoPrompt = true
                                 },
                             )
-                        } else when (currentTab) {
+                        } else tabs.SaveableStateProvider(currentTab.name) { when (currentTab) {
                             PulseTab.City -> CityScreen(
-                                snapshot, refresh, district, districtBuildings, settings, wallet,
-                                onConnect = { model.connect(this@MainActivity) },
-                                onWallpaper = ::openWallpaper,
+                                snapshot, refresh, district, districtBuildings, settings,
+                                conditions.weather.takeIf { settings.localWeatherEnabled },
+                                conditions.zoneId.takeIf { settings.localWeatherEnabled },
+                                onWallpaper = { tab = PulseTab.Wallpapers.name },
+                                onRadar = { tab = PulseTab.Radar.name },
+                                onWidget = ::pinWidget,
                                 onToken = { address, poolAddress -> token = address; pool = poolAddress },
                                 onRefresh = { store.requestRefresh(force = true) },
                             )
+                            PulseTab.Radar -> RadarScreen(
+                                snapshot, refresh,
+                                onToken = { address, poolAddress -> token = address; pool = poolAddress },
+                                onRefresh = { store.requestRefresh(force = true) },
+                            )
+                            PulseTab.Wallpapers -> WallpaperStudio(
+                                snapshot, district, districtBuildings, settings, conditions,
+                                onStyle = { store.updateSettings(theme = it) },
+                                onUseWallpaper = ::openWallpaper,
+                                onToken = { address, poolAddress -> token = address; pool = poolAddress },
+                                onToggleWeather = store::setLocalWeather,
+                                onSelectPlace = { place -> lifecycleScope.launch { weatherStore.selectPlace(place) } },
+                                onUseLocation = ::useWeatherLocation,
+                                onRemoveArea = weatherStore::clearLocation,
+                                searchCities = weatherStore::searchCities,
+                                onLink = ::openLink,
+                            )
                             PulseTab.District -> DistrictScreen(
-                                district, districtBuildings, wallet,
+                                district, districtBuildings, wallet, snapshot?.marketSource,
                                 onToken = { token = it; pool = null },
                                 onRemove = { store.toggleWatch(it) },
                                 onSign = {
                                     if (wallet.address == null) model.connect(this@MainActivity)
                                     else model.signDistrict(this@MainActivity)
                                 },
-                                onExplore = { tab = PulseTab.City.name },
+                                onExplore = { tab = PulseTab.Radar.name },
                             )
                             PulseTab.Wallet -> WalletScreen(
                                 wallet, settings,
@@ -144,19 +203,20 @@ class MainActivity : ComponentActivity() {
                             )
                             PulseTab.Settings -> SettingsScreen(
                                 settings, wallet,
-                                onTheme = { store.updateSettings(theme = it) },
+                                onWallpapers = { tab = PulseTab.Wallpapers.name },
                                 onInterval = { store.updateSettings(refreshMinutes = it) },
+                                onReduceMotion = store::setReduceMotion,
                                 onChain = { store.updateSettings(chain = it) },
                                 onCheckSeeker = { model.checkSeeker() },
                                 onLink = ::openLink,
                             )
-                        }
+                        } }
                     }
                 }
                 if (memoPrompt) AlertDialog(
                     onDismissRequest = { memoPrompt = false },
                     title = { Text("Send a Solana memo?") },
-                    text = { Text("Your wallet will show a memo on ${chainName(settings.chain)} and the network fee before you approve.") },
+                    text = { Text("Sending a memo on ${chainName(settings.chain)} uses SOL for the network fee. Review the request in your wallet.") },
                     dismissButton = { TextButton(onClick = { memoPrompt = false }) { Text("Cancel") } },
                     confirmButton = {
                         TextButton(onClick = { memoPrompt = false; model.sendMemo(this@MainActivity, token) }) {
@@ -169,10 +229,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        PulseWallpaperService.cityIsForeground.value = true
+    }
+
+    override fun onStop() {
+        PulseWallpaperService.cityIsForeground.value = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         deepLink = tokenFrom(intent)
+        openRadar = intent.action == PulseWidgetProvider.ACTION_OPEN_RADAR
     }
 
     private fun tokenFrom(intent: Intent): Pair<String, String?>? {
@@ -180,6 +251,29 @@ class MainActivity : ComponentActivity() {
             ?: return null
         val token = uri.pathSegments.singleOrNull()?.takeIf(solanaAddress::matches) ?: return null
         return token to uri.getQueryParameter("pool")?.takeIf(solanaAddress::matches)
+    }
+
+    private fun useWeatherLocation() {
+        if (weatherStore.hasLocationPermission()) updateWeatherArea()
+        else weatherPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    private fun updateWeatherArea() {
+        lifecycleScope.launch {
+            lifecycle.withStarted { }
+            val lookup = coroutineContext.job
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) lookup.cancel()
+            }
+            lifecycle.addObserver(observer)
+            try {
+                if (!weatherStore.useDeviceLocation()) {
+                    Toast.makeText(this@MainActivity, "Approximate location unavailable. Choose a city instead.", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                lifecycle.removeObserver(observer)
+            }
+        }
     }
 
     private fun openWallpaper() {
@@ -192,6 +286,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun pinWidget() {
+        if (!PulseWidgetProvider.requestPin(this)) {
+            Toast.makeText(this, "Touch and hold your home screen. In Widgets, choose Pulse City Radar.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openLink(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -199,4 +299,5 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
         }
     }
+
 }

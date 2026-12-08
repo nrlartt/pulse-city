@@ -1,10 +1,14 @@
 package com.pulsecity.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -16,14 +20,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as PathStroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulsecity.app.WalletUiState
+import com.pulsecity.app.PoolBrief
+import com.pulsecity.app.city.ConstructionStage
+import com.pulsecity.app.poolUrl
 import com.pulsecity.app.data.Candle
 import com.pulsecity.app.data.CityBuilding
+import com.pulsecity.app.data.MarketSource
 import com.pulsecity.app.data.TokenDetail
 import kotlinx.coroutines.CancellationException
+import kotlin.math.abs
 import kotlin.math.max
 
 @Composable
@@ -32,9 +46,12 @@ internal fun TokenScreen(
     initial: CityBuilding?,
     watched: Boolean,
     wallet: WalletUiState,
+    marketSource: MarketSource?,
+    snapshotTime: String?,
     onBack: () -> Unit,
     load: suspend () -> TokenDetail,
     onWatch: () -> Unit,
+    onShare: (PoolBrief) -> Unit,
     onWallet: () -> Unit,
 ) {
     var detail by remember(address, initial?.pool) { mutableStateOf<TokenDetail?>(null) }
@@ -51,55 +68,55 @@ internal fun TokenScreen(
         }
     }
     val building = detail?.token ?: initial
+    val links = LocalUriHandler.current
+    val provider = building?.marketSource ?: marketSource ?: MarketSource.Mixed
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
-        .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            TextButton(onBack) { Text("‹  Back") }
-            Credit()
+            TextButton(onBack, contentPadding = PaddingValues(end = 12.dp)) {
+                Text("‹  Back", color = Cloud, fontWeight = FontWeight.SemiBold)
+            }
+            Label("SOLANA POOL")
         }
-        Label("SOLANA POOL")
         if (building == null) {
             ScreenTitle(shortAddress(address))
-            if (error == null) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+            if (error == null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Loading pool details…", color = Muted, fontSize = 13.sp)
+                }
+            }
         } else {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.Top) {
+                Box(Modifier.size(52.dp).background(Panel, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Text(building.symbol.take(2).uppercase(), color = Cloud, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
                 Box(Modifier.weight(1f)) { ScreenTitle(building.symbol, building.name) }
-                if (building.isNew) Tag("NEW POOL", Amber)
+                if (building.isNew) Tag("New pool", Amber)
+            }
+            PoolPriceCard(building, detail, provider, snapshotTime, loading = detail == null && error == null)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (watched) SecondaryButton("✓ In My District", onWatch, Modifier.weight(1.2f))
+                else PrimaryButton("Add to district", onWatch, Modifier.weight(1.2f))
+                SecondaryButton("Share card", {
+                    onShare(PoolBrief(building, detail?.ohlcv.orEmpty(), detail?.ohlcvSource, provider,
+                        detail?.updatedAt?.takeIf(String::isNotBlank) ?: snapshotTime))
+                }, Modifier.weight(1f))
             }
             PanelCard {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Label("PRICE · USD")
-                        Text(dollars(building.priceUsd), color = Cloud, fontSize = 32.sp,
-                            letterSpacing = (-1.2).sp, fontWeight = FontWeight.Bold)
-                    }
-                    Tag("${change(building.priceChange24h)} · 24H", changeColor(building.priceChange24h))
+                SectionTitle("Trading activity")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PoolMetric("24h volume", dollars(building.volume24h, true), Modifier.weight(1f))
+                    PoolMetric("Liquidity", dollars(building.liquidityUsd, true), Modifier.weight(1f))
                 }
-                val ohlcv = detail?.ohlcv.orEmpty().takeLast(24)
-                if (ohlcv.size >= 2) {
-                    PriceChart(ohlcv, changeColor(building.priceChange24h), Modifier.fillMaxWidth().height(114.dp))
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Label(if (detail?.ohlcvSource == "coin") "COIN OHLC · USD" else "POOL HOURLY CLOSES · USD")
-                        Text("${ohlcv.size} candles", color = Muted, fontSize = 11.sp)
-                    }
-                } else {
-                    Text(if (detail == null && error == null) "Loading hourly closes…" else "Hourly price history unavailable",
-                        color = Muted, fontSize = 12.sp)
+                HorizontalDivider(color = Stroke)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PoolMetric("Buys · 1h", building.buys1h?.toString() ?: "—", Modifier.weight(1f), Mint)
+                    PoolMetric("Sells · 1h", building.sells1h?.toString() ?: "—", Modifier.weight(1f), Coral)
                 }
-                detail?.takeIf(TokenDetail::isCached)?.let { Tag("CACHED · ${localTime(it.updatedAt)}", Amber) }
-            }
-            PanelCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Stat("VOLUME · 24H", dollars(building.volume24h, true), Modifier.weight(1f))
-                    Stat("LIQUIDITY", dollars(building.liquidityUsd, true), Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Stat("BUYS · 1H", building.buys1h?.toString() ?: "—", Modifier.weight(1f), Mint)
-                    Stat("SELLS · 1H", building.sells1h?.toString() ?: "—", Modifier.weight(1f), Coral)
-                }
-                building.largeBuyUsd?.let {
-                    Text("Recent large buy ${dollars(it, true)}", color = Amber, fontSize = 12.sp)
-                }
+                building.largeBuyUsd?.let { RiskLine("Recent large buy", dollars(it, true), Amber) }
+                if (building.isNew) PoolConstruction(ConstructionStage.forLiquidity(building.liquidityUsd))
+                Credit(source = provider)
             }
             PanelCard {
                 SectionTitle("Risk signals")
@@ -108,46 +125,135 @@ internal fun TokenScreen(
                 AuthorityLine("Mint authority", building.mintAuthority)
                 AuthorityLine("Freeze authority", building.freezeAuthority)
             }
-            SecondaryButton(if (watched) "Remove from My District" else "Add to My District", onWatch, Modifier.fillMaxWidth())
-            PrimaryButton(if (wallet.address == null) "Connect wallet" else "Sign and send memo", onWallet,
-                Modifier.fillMaxWidth(), !wallet.busy)
-            wallet.message?.let { Text(it, color = Muted, fontSize = 12.sp) }
-            Text("Mint ${shortAddress(building.token)}  ·  Pool ${shortAddress(building.pool)}", color = Muted, fontSize = 12.sp)
+            PanelCard {
+                SectionTitle("On-chain details")
+                RiskLine("Token mint", shortAddress(building.token), Muted)
+                RiskLine("Pool address", shortAddress(building.pool), Muted)
+                TextButton(onClick = { runCatching { links.openUri(poolUrl(building.pool)) } },
+                    contentPadding = PaddingValues(0.dp)) { Text("View on GeckoTerminal ↗", color = Cloud) }
+                HorizontalDivider(color = Stroke)
+                SecondaryButton(if (wallet.address == null) "Connect wallet" else "Sign and send memo", onWallet,
+                    Modifier.fillMaxWidth(), !wallet.busy)
+                wallet.message?.let { Text(it, color = Muted, fontSize = 12.sp) }
+            }
         }
         if (error != null) {
-            Text(error.orEmpty(), color = Amber, fontSize = 13.sp)
-            TextButton(onClick = { attempt++ }) { Text("Retry") }
+            PanelCard {
+                Text(error.orEmpty(), color = Amber, fontSize = 13.sp)
+                SecondaryButton("Retry", { attempt++ })
+            }
         }
     }
 }
 
 @Composable
-private fun PriceChart(candles: List<Candle>, tint: Color, modifier: Modifier) {
-    Canvas(modifier) {
-        val values = candles.map(Candle::close)
-        val low = values.min()
-        val high = values.max()
-        val range = max(high - low, max(high, 0.000000001) * 0.001)
-        val chartHeight = size.height * 0.78f
-        val points = values.mapIndexed { i, price ->
-            Offset(i * size.width / (values.size - 1), size.height * 0.89f - ((price - low) / range).toFloat() * chartHeight)
+private fun PoolPriceCard(building: CityBuilding, detail: TokenDetail?, provider: MarketSource, snapshotTime: String?, loading: Boolean) {
+    val tint = changeColor(building.priceChange24h)
+    val candles = remember(detail?.ohlcv) {
+        detail?.ohlcv.orEmpty().filter { it.close.isFinite() && it.close >= 0.0 }
+            .distinctBy(Candle::timestamp).sortedBy(Candle::timestamp).takeLast(24)
+    }
+    var selection by remember(building.pool, candles) { mutableStateOf<Candle?>(null) }
+    val close = selection ?: candles.lastOrNull()
+    val observation = detail?.updatedAt?.takeIf(String::isNotBlank) ?: snapshotTime
+    PanelCard {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.Bottom) {
+            Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Price · USD", color = Muted, fontSize = 12.sp)
+                Text(dollars(building.priceUsd), color = Cloud, fontSize = 30.sp, lineHeight = 34.sp,
+                    letterSpacing = (-1.1).sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("24h change", color = Muted, fontSize = 12.sp)
+                Text(change(building.priceChange24h), color = tint, fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold)
+            }
         }
-        for (fraction in listOf(0.2f, 0.5f, 0.8f)) {
+        if (candles.size >= 2 && close != null) {
+            val chartLabel = if (detail?.ohlcvSource == "coin") "Coin hourly closes" else "Pool hourly closes"
+            HorizontalDivider(color = Stroke)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(chartLabel, Modifier.weight(1f), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(dollars(close.close), color = Cloud, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            PriceChart(candles, close, tint, Modifier.fillMaxWidth().height(134.dp)) { selection = it }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(candleTime(candles.first()), Modifier.weight(1f), color = Muted, fontSize = 11.sp)
+                if (selection != null) Text(candleTime(close), color = Cloud, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(candleTime(candles.last()), color = Muted, fontSize = 11.sp)
+            }
+            if (detail?.ohlcvSource == "coin" && provider != MarketSource.CoinGecko) Credit(source = MarketSource.CoinGecko)
+        } else {
+            Text(if (loading) "Loading hourly closes…" else "Hourly price history unavailable",
+                color = Muted, fontSize = 12.sp)
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Credit(Modifier.weight(1f), provider)
+            if (observation != null) {
+                val time = localTime(observation)
+                if (detail?.isCached == true) Tag("Cached · $time", Amber)
+                else Text("As of $time", color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriceChart(candles: List<Candle>, selected: Candle, tint: Color, modifier: Modifier, onSelect: (Candle) -> Unit) {
+    val first = candles.first().timestamp
+    val duration = (candles.last().timestamp - first).toDouble()
+    val fractions = remember(candles) { candles.map { ((it.timestamp - first) / duration).toFloat() } }
+    val select by rememberUpdatedState(onSelect)
+    val chartDescription = "${candles.size} hourly closes. First ${dollars(candles.first().close)}. " +
+        "Latest ${dollars(candles.last().close)}."
+    Canvas(modifier.semantics { contentDescription = chartDescription }.pointerInput(candles) {
+        detectTapGestures { tap ->
+            val inset = 5.dp.toPx()
+            val fraction = (tap.x - inset) / (size.width - inset * 2).coerceAtLeast(1f)
+            val index = fractions.indices.minBy { abs(fractions[it] - fraction) }
+            select(candles[index])
+        }
+    }) {
+        val low = candles.minOf(Candle::close)
+        val high = candles.maxOf(Candle::close)
+        val range = max(high - low, max(high, 1e-12) * .024)
+        val center = low + (high - low) / 2
+        val inset = 5.dp.toPx()
+        val points = candles.mapIndexed { index, candle ->
+            Offset(inset + fractions[index] * (size.width - inset * 2),
+                size.height * (.50f - ((candle.close - center) / range).toFloat() * .72f))
+        }
+        for (fraction in listOf(.15f, .5f, .85f)) {
             val y = size.height * fraction
-            drawLine(Stroke.copy(alpha = 0.8f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            drawLine(Stroke, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         val outline = Path().apply {
             moveTo(points.first().x, points.first().y)
             points.drop(1).forEach { lineTo(it.x, it.y) }
         }
         val area = Path().apply {
-            addPath(outline)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
+            moveTo(points.first().x, size.height)
+            points.forEach { lineTo(it.x, it.y) }
+            lineTo(points.last().x, size.height)
             close()
         }
-        drawPath(area, Brush.verticalGradient(listOf(tint.copy(alpha = 0.3f), tint.copy(alpha = 0.02f))))
-        drawPath(outline, tint, style = PathStroke(2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(area, Brush.verticalGradient(listOf(tint.copy(alpha = .24f), Color.Transparent)))
+        drawPath(outline, tint, style = PathStroke(2.2.dp.toPx(), cap = StrokeCap.Round))
+        val point = points[candles.indexOf(selected)]
+        if (selected != candles.last()) drawLine(tint.copy(alpha = .42f), Offset(point.x, 0f), Offset(point.x, size.height))
+        drawCircle(Ink, 5.dp.toPx(), point)
+        drawCircle(tint, 3.dp.toPx(), point)
+    }
+}
+
+private fun candleTime(candle: Candle): String = runCatching { localTime(java.time.Instant.ofEpochSecond(candle.timestamp).toString()) }
+    .getOrDefault("—")
+
+@Composable
+private fun PoolMetric(label: String, value: String, modifier: Modifier = Modifier, tint: Color = Cloud) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = Muted, fontSize = 12.sp)
+        Text(value, color = tint, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -160,8 +266,8 @@ private fun AuthorityLine(label: String, enabled: Boolean?) = when (enabled) {
 
 @Composable
 private fun RiskLine(label: String, value: String, tint: Color) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(label, color = Cloud, fontSize = 14.sp)
-        Tag(value, tint)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+        Text(value, color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

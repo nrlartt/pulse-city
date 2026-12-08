@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.pulsecity.app.BuildConfig
+import com.pulsecity.app.widget.PulseWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,13 @@ class CityStore private constructor(private val context: Context) {
         return snapshot.value
     }
 
+    internal suspend fun cachedSnapshot(): CitySnapshot? = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            loadCache()
+            snapshot.value
+        }
+    }
+
     fun requestRefresh(force: Boolean = true) = scope.launch { refresh(force) }
 
     /** Run in the owner's visible lifecycle. Cancellation stops scheduled foreground updates. */
@@ -112,6 +120,7 @@ class CityStore private constructor(private val context: Context) {
                 cache(cityCache, response.content)
                 mutableSnapshot.value = current
                 mutableRefreshStatus.value = CityRefreshStatus(isCached = response.isStale)
+                PulseWidgetProvider.publish(context, current)
                 true
             } catch (failure: CancellationException) {
                 throw failure
@@ -136,7 +145,11 @@ class CityStore private constructor(private val context: Context) {
         val query = pool?.let { "?pool=$it" }.orEmpty()
         try {
             val response = requestJson(endpoint("/token/$address$query"))
-            response.body.toTokenDetail().copy(isCached = response.isStale)
+            val detail = response.body.toTokenDetail()
+            if (detail.token.token != address || (pool != null && detail.token.pool != pool)) {
+                throw IOException("The data server returned a different pool.")
+            }
+            detail.copy(isCached = response.isStale)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -144,7 +157,6 @@ class CityStore private constructor(private val context: Context) {
             val city = snapshot.value
             val candidates = districtBuildings.value + city?.buildings.orEmpty()
             val cached = candidates.firstOrNull { it.token == address && (pool == null || it.pool == pool) }
-                ?: candidates.firstOrNull { it.token == address }
                 ?: throw IOException(failure.displayMessage(), failure)
             TokenDetail(city?.updatedAt.orEmpty(), cached, emptyList(), isCached = true)
         }
@@ -218,7 +230,7 @@ class CityStore private constructor(private val context: Context) {
         val changedInterval = synchronized(preferences) {
             val previous = settings.value
             val next = previous.copy(
-                theme = theme.takeIf { it in THEMES && (it != "neon" || previous.seekerUnlocked) }
+                theme = theme.takeIf { key -> WallpaperStyle.entries.any { it.key == key } && (key != "neon" || previous.seekerUnlocked) }
                     ?: previous.theme,
                 refreshMinutes = refreshMinutes.takeIf { it in REFRESH_INTERVALS } ?: previous.refreshMinutes,
                 chain = chain.takeIf { it == "solana:devnet" || it == "solana:mainnet" } ?: previous.chain,
@@ -233,6 +245,19 @@ class CityStore private constructor(private val context: Context) {
             previous.refreshMinutes != next.refreshMinutes
         }
         if (changedInterval) scheduleRefresh(updateExisting = true)
+    }
+
+    fun setLocalWeather(enabled: Boolean) = synchronized(preferences) {
+        if (settings.value.localWeatherEnabled == enabled) return@synchronized
+        preferences.edit().putBoolean("localWeather", enabled).apply()
+        mutableSettings.value = settings.value.copy(localWeatherEnabled = enabled)
+    }
+
+    fun setReduceMotion(enabled: Boolean) = synchronized(preferences) {
+        val current = settings.value
+        if (current.reduceMotion == enabled) return@synchronized
+        preferences.edit().putBoolean("reduceMotion", enabled).apply()
+        mutableSettings.value = current.copy(reduceMotion = enabled)
     }
 
     suspend fun verifySeeker(walletAddress: String): SeekerStatus {
@@ -293,10 +318,12 @@ class CityStore private constructor(private val context: Context) {
     }
 
     private fun readSettings(): CitySettings = CitySettings(
-        theme = preferences.getString("theme", null)?.takeIf { it in THEMES } ?: "market",
+        theme = WallpaperStyle.fromKey(preferences.getString("theme", null)).key,
         refreshMinutes = preferences.getInt("refresh", 5).takeIf { it in REFRESH_INTERVALS } ?: 5,
         chain = preferences.getString("chain", null)?.takeIf { it == "solana:mainnet" } ?: "solana:devnet",
         seekerUnlocked = preferences.getString("seekerWallet", null) != null,
+        localWeatherEnabled = preferences.getBoolean("localWeather", false),
+        reduceMotion = preferences.getBoolean("reduceMotion", false),
     )
 
     private fun setSeekerWallet(wallet: String?) {
@@ -329,7 +356,6 @@ class CityStore private constructor(private val context: Context) {
     companion object {
         const val MAX_DISTRICT_TOKENS = 12
         val REFRESH_INTERVALS = listOf(5, 10, 15, 30)
-        private val THEMES = setOf("market", "night", "neon")
         private const val ATTEMPT_SPACING_MILLIS = 30_000L
         private const val FORCED_ATTEMPT_SPACING_MILLIS = 3_000L
 

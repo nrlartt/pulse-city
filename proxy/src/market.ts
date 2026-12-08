@@ -14,6 +14,7 @@ export interface Risk {
 }
 
 export interface Building extends Risk {
+  source?: MarketSource;
   id: string;
   pool: string;
   token: string;
@@ -42,7 +43,7 @@ export interface Sky {
 
 export interface Snapshot {
   updatedAt: string;
-  source: MarketSource;
+  source: MarketSource | "mixed";
   sky: Sky;
   buildings: Building[];
 }

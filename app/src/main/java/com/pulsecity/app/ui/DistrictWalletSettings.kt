@@ -10,10 +10,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -24,21 +26,24 @@ import com.pulsecity.app.WalletUiState
 import com.pulsecity.app.data.CityBuilding
 import com.pulsecity.app.data.CitySettings
 import com.pulsecity.app.data.CityStore
+import com.pulsecity.app.data.MarketSource
 import com.pulsecity.app.data.PulseDistrict
 import com.pulsecity.app.data.SeekerStatus
+import com.pulsecity.app.data.WallpaperStyle
 
 @Composable
 internal fun DistrictScreen(
     district: PulseDistrict,
     buildings: List<CityBuilding>,
     wallet: WalletUiState,
+    marketSource: MarketSource?,
     onToken: (String) -> Unit,
     onRemove: (String) -> Unit,
     onSign: () -> Unit,
     onExplore: () -> Unit,
 ) {
     ScreenColumn {
-        ScreenTitle("My District", "Watchlisted pools glow in their own block in the city.")
+        ScreenTitle("My District", "Your watchlist has its own city block. A rooftop light marks activity.")
         PanelCard {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Label("DISTRICT OWNERSHIP", Mint)
@@ -73,7 +78,7 @@ internal fun DistrictScreen(
                 TextButton(onClick = { onRemove(token) }) { Text("Remove", color = Coral, fontSize = 12.sp) }
             }
         }
-        Credit()
+        if (buildings.isNotEmpty()) Credit(source = marketSource)
     }
 }
 
@@ -128,8 +133,9 @@ internal fun WalletScreen(
 internal fun SettingsScreen(
     settings: CitySettings,
     wallet: WalletUiState,
-    onTheme: (String) -> Unit,
+    onWallpapers: () -> Unit,
     onInterval: (Int) -> Unit,
+    onReduceMotion: (Boolean) -> Unit,
     onChain: (String) -> Unit,
     onCheckSeeker: () -> Unit,
     onLink: (String) -> Unit,
@@ -137,11 +143,23 @@ internal fun SettingsScreen(
     ScreenColumn {
         ScreenTitle("Settings", "Control the skyline, data refresh and wallet network.")
         PanelCard {
-            SectionTitle("Skyline theme")
-            Option("Follow market", settings.theme == "market", { onTheme("market") })
-            Option("Night", settings.theme == "night", { onTheme("night") })
-            Option("Neon Night", settings.theme == "neon" && settings.seekerUnlocked, { onTheme("neon") },
-                enabled = settings.seekerUnlocked, trailing = if (settings.seekerUnlocked) "UNLOCKED" else "SGT REQUIRED")
+            SectionTitle("Wallpaper and weather")
+            Text("${WallpaperStyle.fromKey(settings.effectiveTheme).title} · Local weather ${if (settings.localWeatherEnabled) "on" else "off"}",
+                color = Muted, fontSize = 13.sp)
+            SecondaryButton("Open Wallpaper studio", onWallpapers, Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reduce motion", color = Cloud, fontWeight = FontWeight.SemiBold)
+                    Text("Still skyline with activity in the City list.", color = Muted, fontSize = 13.sp)
+                }
+                Switch(checked = settings.reduceMotion, onCheckedChange = onReduceMotion,
+                    modifier = Modifier.semantics { contentDescription = "Reduce motion" })
+            }
+        }
+        PanelCard {
+            SectionTitle("Seeker perks")
+            Text("Verified Seeker Genesis Token holders can use Neon Night.", color = Muted, fontSize = 13.sp)
             val seekerMessage = when (wallet.seekerStatus) {
                 SeekerStatus.VERIFIED -> "Seeker Genesis Token verified on mainnet."
                 SeekerStatus.NOT_HELD -> "This wallet holds no verified Seeker Genesis Token."
@@ -186,7 +204,6 @@ private fun Option(
     isSelected: Boolean,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    trailing: String? = null,
     modifier: Modifier = Modifier.fillMaxWidth(),
     compact: Boolean = false,
 ) {
@@ -201,7 +218,6 @@ private fun Option(
     ) {
         Text(title, color = if (isSelected) Mint else if (enabled) Cloud else Muted,
             fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-        if (trailing != null) Tag(trailing, if (enabled) Mint else Muted)
-        else if (isSelected && !compact) Text("✓", color = Mint, fontWeight = FontWeight.Bold)
+        if (isSelected && !compact) Text("✓", color = Mint, fontWeight = FontWeight.Bold)
     }
 }

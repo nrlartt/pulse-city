@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pulse_widget_name">Pulse City Radar</string>
+    <string name="pulse_widget_description">Solana pool activity and a direct shortcut to Market Radar.</string>
+    <string name="pulse_widget_brand">Pulse City</string>
+    <string name="pulse_widget_breadth">↑ %1$d  ↓ %2$d</string>
+    <string name="pulse_widget_breadth_description">Over 24 hours, %1$d rising and %2$d falling</string>
+    <string name="pulse_widget_top_pool">24H VOL</string>
+    <string name="pulse_widget_no_pool">Open Radar</string>
+    <string name="pulse_widget_credit_coin">Powered by CoinGecko API</string>
+    <string name="pulse_widget_credit_gt">Data by GeckoTerminal</string>
+    <string name="pulse_widget_credit_mixed">CoinGecko API · GeckoTerminal</string>
+    <string name="pulse_widget_arrow">↗</string>
+    <string name="pulse_widget_empty">—</string>
+</resources>
