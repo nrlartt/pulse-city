@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -47,6 +49,8 @@ import com.pulsecity.app.widget.PulseWidgetProvider
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
+
+private data class MemoReview(val chain: String, val token: String? = null)
 
 class MainActivity : ComponentActivity() {
     private var deepLink by mutableStateOf<Pair<String, String?>?>(null)
@@ -81,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableStateOf(PulseTab.City.name) }
                 var token by rememberSaveable { mutableStateOf<String?>(null) }
                 var pool by rememberSaveable { mutableStateOf<String?>(null) }
-                var memoPrompt by remember { mutableStateOf(false) }
+                var memoReview by remember { mutableStateOf<MemoReview?>(null) }
                 val currentTab = PulseTab.valueOf(tab)
                 val tabs = rememberSaveableStateHolder()
 
@@ -152,7 +156,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onShare = { brief -> PoolShare.open(this@MainActivity, brief) },
                                 onWallet = {
-                                    if (wallet.address == null) model.connect(this@MainActivity) else memoPrompt = true
+                                    if (wallet.address == null) model.connect(this@MainActivity)
+                                    else memoReview = MemoReview(settings.chain, activeToken)
                                 },
                             )
                         } else tabs.SaveableStateProvider(currentTab.name) { when (currentTab) {
@@ -197,7 +202,7 @@ class MainActivity : ComponentActivity() {
                                 wallet, settings,
                                 onConnect = { model.connect(this@MainActivity) },
                                 onDisconnect = { model.disconnect() },
-                                onMemo = { memoPrompt = true },
+                                onMemo = { memoReview = MemoReview(settings.chain) },
                                 onDistrict = { tab = PulseTab.District.name },
                                 onExplorer = ::openLink,
                             )
@@ -213,17 +218,25 @@ class MainActivity : ComponentActivity() {
                         } }
                     }
                 }
-                if (memoPrompt) AlertDialog(
-                    onDismissRequest = { memoPrompt = false },
-                    title = { Text("Send a Solana memo?") },
-                    text = { Text("Sending a memo on ${chainName(settings.chain)} uses SOL for the network fee. Review the request in your wallet.") },
-                    dismissButton = { TextButton(onClick = { memoPrompt = false }) { Text("Cancel") } },
-                    confirmButton = {
-                        TextButton(onClick = { memoPrompt = false; model.sendMemo(this@MainActivity, token) }) {
-                            Text("Open wallet")
-                        }
-                    },
-                )
+                memoReview?.let { review ->
+                    AlertDialog(
+                        onDismissRequest = { memoReview = null },
+                        title = { Text("Review ${chainName(review.chain)} memo") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(MemoTransaction.text(review.token), color = Cloud)
+                                Text("The memo and your wallet address will be public. A network fee applies. Your wallet shows the final request before approval.")
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = { memoReview = null }) { Text("Cancel") } },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                memoReview = null
+                                model.sendMemo(this@MainActivity, review.chain, review.token)
+                            }) { Text("Check fee and open wallet") }
+                        },
+                    )
+                }
                 SeekerConnectDialogs(model.dialogs)
             }
         }

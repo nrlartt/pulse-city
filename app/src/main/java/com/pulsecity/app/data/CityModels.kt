@@ -71,6 +71,7 @@ data class TokenDetail(
     val ohlcvCurrency: String = "usd",
     val isCached: Boolean = false,
     val ohlcvSource: String = if (ohlcv.isEmpty()) "unavailable" else "pool",
+    val ohlcvProvider: MarketSource? = null,
 )
 
 data class PulseDistrict(
@@ -138,12 +139,18 @@ internal fun JSONObject.toTokenDetail(): TokenDetail {
             array.optJSONArray(index)?.toCandle()
         }.distinctBy(Candle::timestamp).sortedBy(Candle::timestamp)
     }.orEmpty()
+    val scope = if (candles.isEmpty()) "unavailable" else text("ohlcvSource") ?: "pool"
     return TokenDetail(
         updatedAt = getString("updatedAt"),
         token = getJSONObject("token").toBuilding() ?: error("Token response contains no valid pool"),
         ohlcv = candles,
         ohlcvCurrency = text("ohlcvCurrency") ?: "usd",
-        ohlcvSource = if (candles.isEmpty()) "unavailable" else text("ohlcvSource") ?: "pool",
+        ohlcvSource = scope,
+        ohlcvProvider = when (scope) {
+            "coin" -> MarketSource.CoinGecko
+            "pool" -> MarketSource.parse(text("ohlcvProvider"))?.takeUnless { it == MarketSource.Mixed }
+            else -> null
+        },
     )
 }
 

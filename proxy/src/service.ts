@@ -2,11 +2,12 @@ import { DataCache, type Storage } from "./cache.ts";
 import { identityResponse } from "./identity.ts";
 import {
   candles, coinCandles, emptyRisk, emptySky, includeTokens, isAddress, largeBuy, MarketClient, networkPath, poolRows, riskInfo, UpstreamError,
-  type Building, type Candle, type Env, type Risk, type Snapshot,
+  type Building, type Candle, type Env, type MarketSource, type Risk, type Snapshot,
 } from "./market.ts";
 
 type Limit = (address: string, endpoint: "city" | "details") => Promise<boolean>;
-type Chart = { ohlcv: Candle[]; ohlcvSource: "pool" | "coin" | "unavailable" };
+type Chart = { ohlcv: Candle[]; ohlcvSource: "pool" | "coin" | "unavailable"; ohlcvProvider: MarketSource | null };
+type PoolCandles = { ohlcv: Candle[]; ohlcvProvider: MarketSource };
 const cityLifetime = 90;
 const cityStaleLifetime = 6 * 60 * 60;
 const metadataLifetime = 30 * 60;
@@ -152,15 +153,19 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
 
   async function getChart(building: Building): Promise<Chart> {
     const key = `v1:${market.mode}:chart:${building.pool}:${building.token}`;
-    const direct = await cache.get(key, 300, cityStaleLifetime, async () => {
-      const { data } = await market.onchain(`${networkPath}/pools/${building.pool}/ohlcv/hour`, {
+    const direct = await cache.get<PoolCandles | Candle[]>(key, 300, cityStaleLifetime, async () => {
+      const { data, source } = await market.onchain(`${networkPath}/pools/${building.pool}/ohlcv/hour`, {
         currency: "usd", limit: "24", token: building.token, include_empty_intervals: "true",
       });
       const result = candles(data);
       if (result.length === 0) throw new UpstreamError(503);
-      return result;
+      return { ohlcv: result, ohlcvProvider: source };
     }).then(({ value }) => value).catch(() => undefined);
-    if (direct) return { ohlcv: direct, ohlcvSource: "pool" };
+    if (direct) {
+      // Older cache entries contain the series without provider metadata.
+      const series = Array.isArray(direct) ? { ohlcv: direct, ohlcvProvider: null } : direct;
+      return { ...series, ohlcvSource: "pool" };
+    }
     if (building.coingeckoId) {
       const coinId = building.coingeckoId;
       const fallback = await cache.get(`v1:${market.mode}:coin-chart:${coinId}`, 900, cityStaleLifetime, async () => {
@@ -168,9 +173,9 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
         if (result.length === 0) throw new UpstreamError(503);
         return result;
       }).then(({ value }) => value).catch(() => undefined);
-      if (fallback) return { ohlcv: fallback, ohlcvSource: "coin" };
+      if (fallback) return { ohlcv: fallback, ohlcvSource: "coin", ohlcvProvider: "coingecko" };
     }
-    return { ohlcv: [], ohlcvSource: "unavailable" };
+    return { ohlcv: [], ohlcvSource: "unavailable", ohlcvProvider: null };
   }
 
   async function district(addresses: string[]): Promise<Response> {

@@ -37,6 +37,7 @@ internal data class PoolBrief(
     val building: CityBuilding,
     val candles: List<Candle>,
     val chartSource: String?,
+    val chartProvider: MarketSource?,
     val marketSource: MarketSource?,
     val observedAt: String?,
 )
@@ -112,6 +113,7 @@ internal object PoolShare {
         text("PULSE CITY", 64f, 94f, 32f, accent, bold)
         text("SOLANA POOL  /  MARKET BRIEF", 64f, 151f, 24f, muted, Typeface.MONOSPACE)
         val token = brief.building
+        val market = brief.marketSource ?: MarketSource.Mixed
         text(token.symbol, 59f, 253f, 91f, color, bold)
         text(token.name, 64f, 307f, 34f, muted)
         text(dollars(token.priceUsd), 61f, 415f, 62f, color, bold, 650f)
@@ -140,6 +142,10 @@ internal object PoolShare {
             paint.strokeCap = Paint.Cap.ROUND
             canvas.drawPath(path, paint)
             text(if (brief.chartSource == "coin") "COIN PRICE HISTORY · USD" else "POOL HOURLY CLOSES · USD", 91f, 671f, 23f, muted, Typeface.MONOSPACE)
+            if (brief.chartProvider != market) {
+                val label = brief.chartProvider?.credit ?: "Chart provider unavailable"
+                text(label, 637f, 671f, 23f, muted, maxWidth = 354f)
+            }
         } else {
             text("Price history unavailable", 91f, 592f, 29f, muted)
         }
@@ -152,9 +158,7 @@ internal object PoolShare {
         }
         val time = brief.observedAt?.let { runCatching { utc.format(Instant.parse(it)) }.getOrNull() }
         time?.let { text("Snapshot $it", 64f, 902f, 25f, muted) }
-        val market = brief.marketSource ?: MarketSource.Mixed
-        val credit = if (brief.chartSource == "coin" && market == MarketSource.GeckoTerminal) MarketSource.Mixed else market
-        text(credit.credit, 64f, 960f, 29f, accent, bold)
+        text(market.credit, 64f, 960f, 29f, accent, bold)
         return bitmap
     }
 

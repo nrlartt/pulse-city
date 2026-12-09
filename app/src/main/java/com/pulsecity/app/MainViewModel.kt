@@ -98,10 +98,10 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
         }
     }
 
-    fun sendMemo(host: ComponentActivity, token: String? = null) = host.lifecycleScope.launch {
-        perform {
+    fun sendMemo(host: ComponentActivity, chain: String, token: String?) = host.lifecycleScope.launch {
+        perform(memo = true) {
             val address = mutableWallet.value.address ?: error("Connect a wallet first.")
-            val chain = walletChain
+            require(chain == walletChain && chain == store.settings.value.chain) { "The wallet network changed. Review the memo again." }
             val payload = MemoTransaction.build(chain, address, token)
             val signature = seekerConnect.transact(host) { authorization ->
                 require(authorization.accounts.any { it.address == address }) { "The wallet account changed. Reconnect and try again." }
@@ -127,7 +127,7 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
         }
     }
 
-    private suspend fun perform(action: suspend () -> String) {
+    private suspend fun perform(memo: Boolean = false, action: suspend () -> String) {
         if (mutableWallet.value.busy) return
         mutableWallet.update { it.copy(busy = true, message = null) }
         try {
@@ -138,12 +138,16 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
         } catch (failure: SeekerConnectException) {
             val message = when (failure.code) {
                 SeekerConnectException.Code.NO_WALLET_FOUND -> "Install a Mobile Wallet Adapter wallet, such as Solana Mobile Fake Wallet."
-                SeekerConnectException.Code.REQUEST_DECLINED,
-                SeekerConnectException.Code.AUTHORIZATION_DECLINED,
                 SeekerConnectException.Code.CANCELLED -> "Wallet request cancelled."
+                SeekerConnectException.Code.REQUEST_DECLINED,
+                SeekerConnectException.Code.AUTHORIZATION_DECLINED -> if (memo) {
+                    "The wallet declined the memo. Check the reason shown in your wallet."
+                } else "The wallet declined the request."
                 SeekerConnectException.Code.ASSOCIATION_FAILED,
                 SeekerConnectException.Code.SESSION_CLOSED -> "Wallet connection ended. Try again."
-                SeekerConnectException.Code.WALLET_ERROR -> "Wallet could not complete the request. For a memo, check the account has SOL for the fee."
+                SeekerConnectException.Code.WALLET_ERROR -> if (memo) {
+                    "No memo submission was confirmed. Check the reason shown in your wallet."
+                } else "The wallet could not complete the request."
             }
             mutableWallet.update { it.copy(message = message) }
         } catch (failure: Exception) {

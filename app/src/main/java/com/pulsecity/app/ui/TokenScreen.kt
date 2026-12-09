@@ -99,8 +99,8 @@ internal fun TokenScreen(
                 if (watched) SecondaryButton("✓ In My District", onWatch, Modifier.weight(1.2f))
                 else PrimaryButton("Add to district", onWatch, Modifier.weight(1.2f))
                 SecondaryButton("Share card", {
-                    onShare(PoolBrief(building, detail?.ohlcv.orEmpty(), detail?.ohlcvSource, provider,
-                        detail?.updatedAt?.takeIf(String::isNotBlank) ?: snapshotTime))
+                    onShare(PoolBrief(building, detail?.ohlcv.orEmpty(), detail?.ohlcvSource,
+                        detail?.ohlcvProvider, provider, detail?.updatedAt?.takeIf(String::isNotBlank) ?: snapshotTime))
                 }, Modifier.weight(1f))
             }
             PanelCard {
@@ -182,7 +182,12 @@ private fun PoolPriceCard(building: CityBuilding, detail: TokenDetail?, provider
                 if (selection != null) Text(candleTime(close), color = Cloud, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(candleTime(candles.last()), color = Muted, fontSize = 11.sp)
             }
-            if (detail?.ohlcvSource == "coin" && provider != MarketSource.CoinGecko) Credit(source = MarketSource.CoinGecko)
+            val chartProvider = detail?.ohlcvProvider
+            if (chartProvider == null) {
+                Text("Chart provider unavailable", color = Muted, fontSize = 11.sp)
+            } else if (chartProvider != provider) {
+                Credit(source = chartProvider)
+            }
         } else {
             Text(if (loading) "Loading hourly closes…" else "Hourly price history unavailable",
                 color = Muted, fontSize = 12.sp)

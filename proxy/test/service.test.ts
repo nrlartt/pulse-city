@@ -78,6 +78,7 @@ test("uses live fields and supplies a compact city, chart and district schema", 
   assert.deepEqual(detail.ohlcv.map((candle: number[]) => candle[0]), [1, 2]);
   assert.equal(detail.ohlcvCurrency, "usd");
   assert.equal(detail.ohlcvSource, "pool");
+  assert.equal(detail.ohlcvProvider, "geckoterminal");
   const district = await (await handler(request(`/district?tokens=${token},${token}`))).json();
   assert.equal(district.buildings.length, 1);
   assert.equal(district.buildings[0].token, token);
@@ -96,7 +97,46 @@ test("uses listed-coin candles when the pool chart is rate limited and keeps vol
   }));
   const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
   assert.equal(detail.ohlcvSource, "coin");
+  assert.equal(detail.ohlcvProvider, "coingecko");
   assert.deepEqual(detail.ohlcv, [[hour / 1_000, 10, 18, 9, 16, null]]);
+});
+
+test("retains the OHLCV fallback provider independently of the pool provider", async () => {
+  let fallbackCalls = 0;
+  const handler = createHandler({ COINGECKO_API_KEY: "fixture-pro" }, undefined, undefined, marketMock((url) => {
+    if (url.pathname.endsWith("/ohlcv/hour")) {
+      if (url.hostname === "pro-api.coingecko.com") return new Response(null, { status: 503 });
+      assert.equal(url.hostname, "api.geckoterminal.com");
+      fallbackCalls++;
+    }
+    return undefined;
+  }));
+  const exactPool = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
+  const defaultPool = await (await handler(request(`/token/${token}`))).json();
+  for (const detail of [exactPool, defaultPool]) {
+    assert.equal(detail.token.source, "coingecko");
+    assert.equal(detail.ohlcvSource, "pool");
+    assert.equal(detail.ohlcvProvider, "geckoterminal");
+  }
+  assert.equal(fallbackCalls, 1);
+});
+
+test("serves an older saved chart without guessing its provider", async () => {
+  const previous = [[1, 2, 3, 1, 2, 4]];
+  const storage: Storage = {
+    async read(key) {
+      if (key.includes(":chart:")) return { value: previous, freshUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 };
+    },
+    async write() {},
+  };
+  const handler = createHandler({}, storage, undefined, marketMock((url) => {
+    assert.ok(!url.pathname.endsWith("/ohlcv/hour"));
+    return undefined;
+  }));
+  const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
+  assert.deepEqual(detail.ohlcv, previous);
+  assert.equal(detail.ohlcvSource, "pool");
+  assert.equal(detail.ohlcvProvider, null);
 });
 
 test("sends secrets only to their configured CoinGecko hosts", async () => {

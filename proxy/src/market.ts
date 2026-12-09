@@ -3,7 +3,7 @@ export type Env = {
   COINGECKO_DEMO_API_KEY?: string;
 };
 
-type MarketSource = "coingecko" | "geckoterminal";
+export type MarketSource = "coingecko" | "geckoterminal";
 type ProviderName = "pro" | "demo" | "geckoterminal" | "public-global";
 type JsonObject = Record<string, unknown>;
 

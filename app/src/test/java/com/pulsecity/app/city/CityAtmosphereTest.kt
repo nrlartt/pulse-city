@@ -6,7 +6,6 @@ import com.pulsecity.app.data.LocalWeather
 import com.pulsecity.app.data.WallpaperStyle
 import com.pulsecity.app.data.WeatherCondition
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,7 +16,6 @@ class CityAtmosphereTest {
         val fallback = CityAtmosphere.from(SceneInput(snapshot = fear))
         assertEquals(SceneWeather.None, fallback.weather)
         assertEquals(-.76f, fallback.marketLight, .001f)
-        assertFalse(fallback.liveWeather)
 
         val actual = CityAtmosphere.from(SceneInput(
             snapshot = fear,
@@ -25,7 +23,6 @@ class CityAtmosphereTest {
         ))
         assertEquals(SceneWeather.Clear, actual.weather)
         assertEquals(fallback.marketLight, actual.marketLight)
-        assertTrue(actual.liveWeather)
     }
 
     @Test fun snowfallPreservesBlueprintAndUsesLocalNight() {
@@ -36,7 +33,6 @@ class CityAtmosphereTest {
         ))
         assertEquals(SceneTheme.Blueprint, actual.theme)
         assertEquals(SceneWeather.Snow, actual.weather)
-        assertTrue(actual.liveWeather)
     }
 
     @Test fun illustratedStylesRetainTheirBackdropsWhenLocalWeatherChanges() {
@@ -56,7 +52,6 @@ class CityAtmosphereTest {
             assertTrue(scene.artwork?.endsWith("${style.key}.webp") == true)
             assertEquals(SceneWeather.None, clear.weather)
             assertEquals(SceneWeather.Rain, wet.weather)
-            assertTrue(wet.liveWeather)
         }
     }
 }

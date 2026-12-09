@@ -207,6 +207,8 @@ internal object CityShaders {
         uniform float uTime;
         uniform vec3 uPulseTint;
         uniform float uRoofGlow;
+        uniform sampler2D uPlatformCredit;
+        uniform float uPlatformCreditVisible;
         in vec3 vLocal;
         in vec3 vWorld;
         in vec3 vNormal;
@@ -316,7 +318,7 @@ internal object CityShaders {
                 color *= mix(vec3(1.0), marketGrade, abs(uAtmosphere.w) * .48);
             } else if (vMaterial == 8.0) {
                 color = vColor * (.52 + .12 * direct + 1.65 * min(vPulse.y * 3.0, uRoofGlow));
-            } else if (vMaterial == 5.0 && n.y < .65) {
+            } else if ((vMaterial == 5.0 || vMaterial == ${CityScene.PLATFORM_MATERIAL}) && n.y < .65) {
                 color += vec3(.02, .044, .057) * stroke(abs(vLocal.y - .13), .036);
             } else if (vMaterial == 7.0 && blueprint && n.y > .6) {
                 float border = max(abs(vLocal.x - .5), abs(vLocal.z - .5));
@@ -354,6 +356,21 @@ internal object CityShaders {
                 float snowCover = smoothstep(.14, .85, pattern) * .18 + (vMaterial == 1.0 ? .52 : .32);
                 vec3 frost = mix(vec3(.34, .48, .64), vec3(.72, .84, .91), daylight);
                 color = mix(color, frost * (.77 + .24 * direct), snowCover);
+            }
+            if (uPlatformCreditVisible > .5 && vMaterial == ${CityScene.PLATFORM_MATERIAL} && n.y > .65) {
+                vec2 uv = vec2(
+                    (${PlatformCredit.MAX_Z} - vWorld.z) / (${PlatformCredit.MAX_Z} - ${PlatformCredit.MIN_Z}),
+                    (vWorld.x - ${PlatformCredit.MIN_X}) / (${PlatformCredit.MAX_X} - ${PlatformCredit.MIN_X})
+                );
+                vec2 dx = dFdx(uv);
+                vec2 dy = dFdy(uv);
+                if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+                    vec4 credit = textureGrad(uPlatformCredit, uv, dx, dy);
+                    float lightDeck = step(.47, dot(color, vec3(.2126, .7152, .0722)));
+                    vec3 ink = mix(vec3(.83, .90, .92), vec3(.095, .16, .23), lightDeck);
+                    vec3 pigment = uv.x < ${PlatformCredit.LOGO_U_END} ? credit.rgb : ink * credit.a;
+                    color = color * (1.0 - credit.a) + pigment;
+                }
             }
             vec3 fog = harbor ? vec3(.43, .23, .28) : vec3(.09, .15, .23);
             if (blueprint) fog = vec3(.054, .147, .252);
@@ -477,7 +494,7 @@ internal object CityShaders {
         }
     """.trimIndent()
 
-    val creditVertex = """
+    val overlayVertex = """
         #version 300 es
         uniform vec4 uRect;
         out vec2 vUv;
@@ -488,7 +505,7 @@ internal object CityShaders {
         }
     """.trimIndent()
 
-    val creditFragment = """
+    val overlayFragment = """
         #version 300 es
         precision mediump float;
         uniform sampler2D uCredit;

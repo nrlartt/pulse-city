@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.ViewConfiguration
 import com.pulsecity.app.data.CityStore
+import com.pulsecity.app.data.MarketSource
 import com.pulsecity.app.data.WeatherStore
 import com.pulsecity.app.data.WallpaperStyle
 import kotlinx.coroutines.CoroutineScope
@@ -156,14 +157,15 @@ class PulseWallpaperService : WallpaperService() {
         private fun openWallpaperTarget(x: Float, y: Float) {
             val now = SystemClock.uptimeMillis()
             if (now - lastTapAt < 650) return
-            val source = city.sourceLinkAt(x, y)
-            val intent = if (source != null) {
-                Intent(Intent.ACTION_VIEW, Uri.parse(source))
-            } else {
-                val building = city.pick(x, y) ?: return
-                val link = Uri.Builder().scheme("pulsecity").authority("token").appendPath(building.token)
-                    .appendQueryParameter("pool", building.pool).build()
-                Intent(Intent.ACTION_VIEW, link).setPackage(packageName)
+            val building = city.pick(x, y)
+            val intent = when {
+                building != null -> {
+                    val link = Uri.Builder().scheme("pulsecity").authority("token").appendPath(building.token)
+                        .appendQueryParameter("pool", building.pool).build()
+                    Intent(Intent.ACTION_VIEW, link).setPackage(packageName)
+                }
+                city.hitsPlatformCredit(x, y) -> Intent(Intent.ACTION_VIEW, Uri.parse(MarketSource.CoinGecko.url))
+                else -> return
             }
             lastTapAt = now
             try {

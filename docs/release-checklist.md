@@ -17,7 +17,15 @@ Run these checks with the exact signed APK intended for release. Record the vers
 4. Add a pool to **My District**. Approve wallet authorization and sign the district message. Verify the **Signed** state, then edit the list and check that it clears the signature. An unfunded test account can sign the district message. A memo transaction requires funds for its network fee. [Mobile Wallet Adapter](https://docs.solanamobile.com/android-native/using_mobile_wallet_adapter)
 5. Capture current screenshots and the walkthrough from the validated build. Update the README release link when the APK is available publicly. [Walkthrough script](demo-script.md) · [Android releases](https://github.com/nrlartt/pulse-city/releases)
 
-## v1.1.0 verification record
+## Seeker verification
+
+Connect with a wallet that holds a Seeker Genesis Token. In **Settings → Seeker perks**, verify the holder status, then select **Neon Night** in **Styles** and confirm it renders in Android’s launcher. Disconnect the wallet and check that the style locks again. Repeat the verification with an account that has no Genesis Token. [Seeker Genesis Token verification](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token)
+
+## Store distribution
+
+The signed build includes `arm64-v8a`. Before a store release, prepare the listing icon, banner, and previews. Publish and link the publisher’s privacy policy and terms, then complete the publisher profile and identity verification in the distribution portal. [APK requirements](https://docs.solanamobile.com/dapp-store/build-and-sign-an-apk) · [Listing assets](https://docs.solanamobile.com/dapp-store/listing-page-guidelines) · [Publisher portal guide](https://docs.solanamobile.com/dapp-store/submit-new-app)
+
+## Verification record
 
 - The signed app ran on Android 15 with Pixel Launcher. One widget row held the compact card. The title and featured pool opened their intended destinations. Android Sharesheet received an attributed pool card.
 - Fake Wallet authorized the app and signed the district message. A previous memo test reached devnet fee-payer validation with an unfunded account. Seeker Genesis Token parsing was checked with mainnet account data and unit tests. Verification on a physical Seeker remains pending.
@@ -26,3 +34,5 @@ Run these checks with the exact signed APK intended for release. Record the vers
 - Wallpaper Studio displayed Pacific Coast and Alpine Lake. Switching the selected city from Istanbul to New York changed the reported weather, solar times, time zone, and calendar date. Alpine Lake ran in Pixel Launcher after applying it through Android’s wallpaper picker. Aurora Fjord, Porcelain Dawn, and Eclipse Atlas also ran in Wallpaper Studio and Pixel Launcher.
 - Calendar unit tests covered local year rollover, daylight-saving time, observed sunrise and sunset, opposite-hemisphere seasons, and lunar lighting.
 - The authenticated local proxy returned live CoinGecko city data and hourly pool candles. The hosted proxy returned its public pool feed and CoinGecko sentiment. The signed APK passed a scan for configured credentials, environment files, and signing key material.
+- Version 1.1.1 installed on a clean Android 15 emulator. Fake Wallet authorized the app on Devnet and My District displayed the result of a new message signature. The production proxy returned 40 CoinGecko pools and the sampled pool returned 24 hourly candles with explicit provider attribution.
+- The v1.1.0 local build also connected to Solflare and signed the My District message on Mainnet. Solflare blocked its separate optional memo transaction, and the subsequent fee check stopped an unfunded memo before wallet approval. The Seeker Genesis Token mint and its extensions were verified against live Mainnet data.

@@ -2,11 +2,11 @@
 
 Pulse City turns Solana’s long-tail liquidity pools into an interactive 3D Android live wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
 
-[Android releases](https://github.com/nrlartt/pulse-city/releases) · [Install v1.1.0 APK](https://github.com/nrlartt/pulse-city/releases/download/v1.1.0/pulse-city-v1.1.0.apk) · [Live city API](https://pulse-city-production.up.railway.app/city)
+[Android releases](https://github.com/nrlartt/pulse-city/releases) · [Install v1.1.1 APK](https://github.com/nrlartt/pulse-city/releases/download/v1.1.1/pulse-city-v1.1.1.apk) · [Live city API](https://pulse-city-production.up.railway.app/city)
 
 ## Features
 
-Version 1.1.0 includes a market radar, a home-screen widget, shareable pool cards, and ten wallpaper styles. Follow the [walkthrough script](docs/demo-script.md) to see the features together.
+Pulse City includes a market radar, a home-screen widget, shareable pool cards, and ten wallpaper styles. Version 1.1.1 puts the CoinGecko credit on the city platform and adds a fee check before sending an optional memo. Follow the [walkthrough script](docs/demo-script.md) to see the features together.
 
 - **Market Radar** ranks moves, recent launches and swap activity within the available city snapshot. Search by symbol, name, mint, or pool address and open the exact pool.
 - **City activity** highlights a window and lifts a tappable bubble above the matching pool in the city and live wallpaper. Recent sampled buys, heavy hourly activity, new listings, and 24-hour price moves use the same snapshot as Radar. **Settings → Reduce motion** keeps the skyline still and leaves the signals accessible in the City list.
@@ -17,12 +17,12 @@ Version 1.1.0 includes a market radar, a home-screen widget, shareable pool card
 ## Install and test
 
 1. Use an Android 8.0+ device with OpenGL ES 3.0, or an Android Studio emulator. The tested emulator uses Android 15, API 35.
-2. Download `pulse-city-v1.1.0.apk` from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
+2. Download `pulse-city-v1.1.1.apk` from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
 3. Install both on the emulator. Drag the files onto the emulator window or run the commands below. Open Fake Wallet and initialize a test account if prompted.
 
 ```sh
 adb install fakewallet-v1-release.apk
-adb install -r pulse-city-v1.1.0.apk
+adb install -r pulse-city-v1.1.1.apk
 ```
 
 4. Open **Pulse City** and let the first live snapshot load. Tap a building or select a pool below the preview. See its hourly price, liquidity, volume and available risk signals. Tap **Add to My District**.
@@ -30,15 +30,19 @@ adb install -r pulse-city-v1.1.0.apk
 6. Try **Set as wallpaper**, apply it to the home screen, then return to the launcher. Tap an unobstructed building to open its token card. The in-app city supports the same pool selection. Launcher icons can intercept taps and lock-screen behavior depends on the device.
 7. To test a network transaction, fund only the test account with devnet SOL from the [Solana Devnet Faucet](https://faucet.solana.com/), open **Wallet → Sign and send memo**, and approve the memo. **View transaction in Solana Explorer** opens the signature returned by the wallet. Devnet is the default wallet network.
 
+On an Android device with a [compatible wallet](https://wallets.solanamobile.com/), select **Settings → Wallet network → Mainnet** and connect that wallet. The **My District** message can be signed without funding the account. Pulse City checks the network fee and available SOL before opening the optional public memo request.
+
 ## Screenshots
 
 <img src="docs/screenshots/v1.1/wallpaper-studio.png" width="214" alt="Pacific Coast in Wallpaper Studio with the selected city's weather and local time" /> <img src="docs/screenshots/v1.1/market-radar.png" width="214" alt="Market Radar ranking live pool movements" /> <img src="docs/screenshots/v1.1/android-widget.png" width="214" alt="Android home screen with the Pulse City Radar widget and live wallpaper" /> <img src="docs/screenshots/v1.1/signed-district.png" width="214" alt="A watchlist signed with Solana Mobile Fake Wallet" />
 
-These screenshots were captured on Android 15 with the signed v1.1.0 build.
+These screenshots were captured on Android 15.
 
 ## Wallpaper studio
 
-Open **Styles** to preview Pacific Coast, Alpine Lake, Aurora Fjord, Porcelain Dawn, and Eclipse Atlas. The five illustrated scenes combine original landscapes with custom 3D terrain and market-driven towers. Market Pulse, Golden Harbor, Blueprint, and Midnight are also available. Verified Seeker Genesis Token holders can unlock Neon Night. The chosen style applies to the in-app city and any active Pulse City wallpaper. **Set as wallpaper** opens Android’s wallpaper picker for first-time setup.
+Open **Styles** to preview Pacific Coast, Alpine Lake, Aurora Fjord, Porcelain Dawn, and Eclipse Atlas. The five illustrated scenes combine original landscapes with custom 3D terrain and market-driven towers. Market Pulse, Golden Harbor, Blueprint, and Midnight are also available. The chosen style applies to the in-app city and any active Pulse City wallpaper. **Set as wallpaper** opens Android’s wallpaper picker for first-time setup.
+
+To unlock **Neon Night**, connect a wallet that holds a Seeker Genesis Token. Check your verification status in **Settings → Seeker perks**, then select the theme in **Styles**.
 
 Enable **Local weather** and choose a city or tap **Use my area**. City search works without location permission. The approximate-location option reads the device’s location on request while the app is visible. The app saves the chosen area locally to update conditions while the wallpaper is visible. **Forget saved area** clears the location and weather cache. When weather is unavailable, the renderer uses the theme’s sky.
 

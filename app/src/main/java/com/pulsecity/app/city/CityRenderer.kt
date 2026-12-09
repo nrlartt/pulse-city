@@ -1,18 +1,10 @@
 package com.pulsecity.app.city
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
-import com.pulsecity.app.data.MarketSource
-import com.pulsecity.app.data.LocalWeather
-import com.pulsecity.app.data.WEATHER_SOURCE_URL
 import android.opengl.GLES30.*
-import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.SystemClock
+import com.pulsecity.app.data.LocalWeather
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
@@ -24,7 +16,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
-import kotlin.math.roundToInt
 
 internal const val FRAME_INTERVAL_MS = 34L
 
@@ -48,13 +39,13 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
     private lateinit var backdrop: BackdropTexture
     private lateinit var sparks: Program
     private lateinit var precipitation: Program
-    @Volatile private var credit: Credit? = null
     @Volatile private var activity: CityActivityOverlay? = null
     private lateinit var blocks: MeshBatch
     private lateinit var buildings: MeshBatch
     private lateinit var beacons: MeshBatch
     private lateinit var particles: ParticleBatch
     private var screenVao = 0
+    private var platformCreditTexture = 0
 
     @Volatile var source = SceneInput()
     @Volatile var parallax = 0f
@@ -70,12 +61,18 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         glGenVertexArrays(1, names, 0)
         screenVao = names[0]
         city = Program(CityShaders.cityVertex, CityShaders.cityFragment)
+        if (wallpaper) {
+            city.use()
+            city.sampler("uPlatformCredit", PlatformCredit.TEXTURE_UNIT)
+            glActiveTexture(GL_TEXTURE0 + PlatformCredit.TEXTURE_UNIT)
+            platformCreditTexture = PlatformCredit.load(assets)
+            glActiveTexture(GL_TEXTURE0)
+        }
         sky = Program(CityShaders.screenVertex, CityShaders.skyFragment)
         backdrop = BackdropTexture(assets)
         sparks = Program(CityShaders.sparksVertex, CityShaders.sparksFragment)
         precipitation = Program(CityShaders.screenVertex, CityShaders.precipitationFragment)
-        if (wallpaper) credit = Credit(density)
-        activity = CityActivityOverlay(density)
+        activity = CityActivityOverlay(density, wallpaper)
         blocks = MeshBatch(GltfMesh.cube())
         buildings = MeshBatch(GltfMesh.load(assets, "tower"))
         beacons = MeshBatch(GltfMesh.load(assets, "beacon"))
@@ -114,6 +111,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         val time = if (input.reduceMotion) 0f else elapsed
         val angle = .59f + time * .011f + orbitShift * .42f
         val aspect = width.toFloat() / height
+        val platformCreditVisible = platformCreditTexture != 0 && input.snapshot?.let(PlatformCredit::usesCoinGecko) == true
         val atmosphere = frame.atmosphere
         val clock = currentCalendar(input.weather, input.zoneId)
         matrices.update(angle, aspect, wallpaper, atmosphere.theme)
@@ -141,6 +139,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         city.matrix("uProjection", matrices.camera)
         city.vector("uEye", matrices.eyeX, matrices.eyeY, matrices.eyeZ)
         city.value("uTime", time)
+        city.value("uPlatformCreditVisible", if (platformCreditVisible) 1f else 0f)
         city.value("uRoofGlow", cue?.roofGlow ?: 0f)
         if (cue == null) city.vector("uWindowPulse", 0f, 0f, 0f, 0f) else {
             val tint = Rgb(cue.signal.kind.accent())
@@ -178,23 +177,13 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
             glDisable(GL_DEPTH_TEST)
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
             glBindVertexArray(screenVao)
-            overlay.draw(cue, width, height, wallpaper)
-            glBindVertexArray(0)
-            glEnable(GL_DEPTH_TEST)
-        }
-        credit?.let { overlay ->
-            glDisable(GL_DEPTH_TEST)
-            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-            glBindVertexArray(screenVao)
-            val source = input.snapshot?.let { it.marketSource ?: MarketSource.Mixed }
-            val sentiment = source == MarketSource.GeckoTerminal && atmosphere.marketSource
-            overlay.draw(width, height, source, atmosphere.liveWeather, sentiment)
+            overlay.draw(cue, width, height)
             glBindVertexArray(0)
             glEnable(GL_DEPTH_TEST)
         }
         glDisable(GL_BLEND)
         glDepthMask(true)
-        picking = PickingFrame(matrices.camera.copyOf(), width, height, frame.picks)
+        picking = PickingFrame(matrices.camera.copyOf(), width, height, frame.picks, platformCreditVisible)
     }
 
     private fun currentCalendar(weather: LocalWeather?, selectedZone: ZoneId?): SceneCalendar {
@@ -209,24 +198,11 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         return SceneCalendar.at(now, weather, zone).also { calendar = it }
     }
 
-    fun sourceLinkAt(x: Float, y: Float): String? = credit?.linkAt(x, y)
-
     fun pick(x: Float, y: Float): PickTarget? {
         activity?.targetAt(x, y)?.let { return it }
         val frame = picking ?: return null
         if (frame.targets.isEmpty()) return null
-        val inverse = FloatArray(16)
-        if (!Matrix.invertM(inverse, 0, frame.viewProjection, 0)) return null
-        val screenX = 2f * x / frame.width - 1f
-        val screenY = 1f - 2f * y / frame.height
-        fun project(z: Float): FloatArray {
-            val vector = FloatArray(4)
-            Matrix.multiplyMV(vector, 0, inverse, 0, floatArrayOf(screenX, screenY, z, 1f), 0)
-            return FloatArray(3) { vector[it] / vector[3] }
-        }
-        val origin = project(-1f)
-        val end = project(1f)
-        val direction = FloatArray(3) { end[it] - origin[it] }
+        val (origin, direction) = frame.rayAt(x, y) ?: return null
         var best: PickTarget? = null
         var bestDistance = Float.POSITIVE_INFINITY
         for (target in frame.targets) {
@@ -253,13 +229,44 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         return best
     }
 
+    fun hitsPlatformCredit(x: Float, y: Float): Boolean {
+        val frame = picking?.takeIf(PickingFrame::platformCreditVisible) ?: return false
+        val (origin, direction) = frame.rayAt(x, y) ?: return false
+        if (direction[1] >= -.00001f) return false
+        val distance = (CityScene.PLATFORM_TOP - origin[1]) / direction[1]
+        if (distance !in 0f..1f) return false
+        val worldX = origin[0] + distance * direction[0]
+        val worldZ = origin[2] + distance * direction[2]
+        return worldX in PlatformCredit.MIN_X..PlatformCredit.MAX_X && worldZ in PlatformCredit.MIN_Z..PlatformCredit.MAX_Z
+    }
+
     private fun screen() {
         glBindVertexArray(screenVao)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         glBindVertexArray(0)
     }
 
-    private data class PickingFrame(val viewProjection: FloatArray, val width: Int, val height: Int, val targets: List<PickTarget>)
+    private data class WorldRay(val origin: FloatArray, val direction: FloatArray)
+
+    private data class PickingFrame(
+        val viewProjection: FloatArray, val width: Int, val height: Int,
+        val targets: List<PickTarget>, val platformCreditVisible: Boolean,
+    ) {
+        fun rayAt(x: Float, y: Float): WorldRay? {
+            val inverse = FloatArray(16)
+            if (!Matrix.invertM(inverse, 0, viewProjection, 0)) return null
+            val screenX = 2f * x / width - 1f
+            val screenY = 1f - 2f * y / height
+            fun unproject(z: Float): FloatArray {
+                val vector = FloatArray(4)
+                Matrix.multiplyMV(vector, 0, inverse, 0, floatArrayOf(screenX, screenY, z, 1f), 0)
+                return FloatArray(3) { vector[it] / vector[3] }
+            }
+            val near = unproject(-1f)
+            val far = unproject(1f)
+            return WorldRay(near, FloatArray(3) { far[it] - near[it] })
+        }
+    }
 
     private class SceneMatrices {
         val camera = FloatArray(16)
@@ -343,87 +350,6 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         fun atmosphere(value: CityAtmosphere, clock: SceneCalendar) {
             vector("uAtmosphere", value.theme.shaderId, value.weather.shaderId, clock.daylight, value.marketLight)
             vector("uCalendar", clock.twilight, clock.sunProgress, clock.moonIllumination, clock.winter)
-        }
-    }
-
-    private class Credit(private val density: Float) {
-        private val program = Program(CityShaders.creditVertex, CityShaders.creditFragment)
-        private val height = (20 * density).roundToInt()
-        private val markets = MarketSource.entries.associateWith { texture(it.credit, it.url) }
-        private val weather = texture("open-meteo.com", WEATHER_SOURCE_URL)
-        private val sentiment = texture("CoinGecko API", MarketSource.CoinGecko.url)
-        @Volatile private var row: CreditRow? = null
-
-        private data class Texture(val id: Int, val width: Int, val url: String)
-        private data class PositionedCredit(val texture: Texture, val left: Float, val width: Float)
-        private data class CreditRow(
-            val screenWidth: Int, val screenHeight: Int, val textures: List<Texture>,
-            val top: Float, val credits: List<PositionedCredit>,
-        )
-
-        private fun texture(label: String, url: String): Texture {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = 10 * density
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            }
-            val width = (paint.measureText(label) + 16 * density).roundToInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            paint.color = Color.argb(180, 11, 19, 30)
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, paint)
-            paint.color = Color.argb(222, 203, 224, 234)
-            canvas.drawText(label, width / 2f, (height - paint.ascent() - paint.descent()) / 2f, paint)
-            val texture = IntArray(1)
-            glGenTextures(1, texture, 0)
-            glBindTexture(GL_TEXTURE_2D, texture[0])
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
-            bitmap.recycle()
-            return Texture(texture[0], width, url)
-        }
-
-        fun draw(screenWidth: Int, screenHeight: Int, source: MarketSource?, hasWeather: Boolean, hasSentiment: Boolean) {
-            val market = source?.let(markets::getValue)
-            val textures = listOfNotNull(market, sentiment.takeIf { hasSentiment }, weather.takeIf { hasWeather })
-            val existing = row
-            val layout = if (existing != null && existing.screenWidth == screenWidth && existing.screenHeight == screenHeight &&
-                existing.textures == textures
-            ) existing else place(screenWidth, screenHeight, textures).also { row = it }
-            program.use()
-            program.value("uOpacity", 1f)
-            glActiveTexture(GL_TEXTURE0)
-            val bottom = 1f - 2f * (layout.top + height) / screenHeight
-            for (credit in layout.credits) {
-                glBindTexture(GL_TEXTURE_2D, credit.texture.id)
-                program.vector("uRect", 2f * credit.left / screenWidth - 1f, bottom,
-                    2f * credit.width / screenWidth, 2f * height / screenHeight)
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-            }
-        }
-
-        fun linkAt(x: Float, y: Float): String? {
-            val layout = row ?: return null
-            if (y < layout.top || y > layout.top + height) return null
-            return layout.credits.firstOrNull { x >= it.left && x <= it.left + it.width }?.texture?.url
-        }
-
-        private fun place(screenWidth: Int, screenHeight: Int, textures: List<Texture>): CreditRow {
-            val gap = 4 * density
-            val width = textures.sumOf { it.width } + gap * (textures.size - 1).coerceAtLeast(0)
-            val scale = ((screenWidth - 24 * density).coerceAtLeast(1f) / width.coerceAtLeast(1f)).coerceAtMost(1f)
-            var left = (screenWidth - width * scale) / 2f
-            val credits = textures.map { texture ->
-                val badge = PositionedCredit(texture, left, texture.width * scale)
-                left += badge.width + gap * scale
-                badge
-            }
-            // Place credits below the compact panel in the first launcher row.
-            val top = if (screenWidth < screenHeight) max(104 * density, screenHeight * .14f) else screenHeight * .27f
-            return CreditRow(screenWidth, screenHeight, textures, top, credits)
         }
     }
 

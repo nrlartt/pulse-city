@@ -112,12 +112,12 @@ internal fun WalletScreen(
         }
         PanelCard {
             SectionTitle("Sign a district message")
-            Text("Sign “I own this district” with the contents of your watchlist.", color = Muted, fontSize = 14.sp)
+            Text("Sign “I own this district” with the contents of your watchlist. This message has no network fee.", color = Muted, fontSize = 14.sp)
             SecondaryButton("Open My District", onDistrict, Modifier.fillMaxWidth())
         }
         PanelCard {
             SectionTitle("Send a memo")
-            Text("Record a memo on ${chainName(settings.chain)}. Your wallet will show the transaction fee.", color = Muted, fontSize = 14.sp)
+            Text("Publish a memo on ${chainName(settings.chain)}. A SOL network fee applies.", color = Muted, fontSize = 14.sp)
             PrimaryButton("Sign and send memo", onMemo, Modifier.fillMaxWidth(), wallet.address != null && !wallet.busy)
             wallet.transaction?.let { signature ->
                 val suffix = if (wallet.transactionChain == "solana:devnet") "?cluster=devnet" else ""

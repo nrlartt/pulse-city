@@ -21,8 +21,8 @@ internal fun BuildingSignalKind.accent(): Int = when (this) {
     BuildingSignalKind.Loss -> 0xffa59a
 }
 
-internal class CityActivityOverlay(private val density: Float) {
-    private val program = CityRenderer.Program(CityShaders.creditVertex, CityShaders.creditFragment)
+internal class CityActivityOverlay(private val density: Float, private val wallpaper: Boolean) {
+    private val program = CityRenderer.Program(CityShaders.overlayVertex, CityShaders.overlayFragment)
     private val projected = FloatArray(4)
     private val world = FloatArray(4).apply { this[3] = 1f }
     private val textures = mutableMapOf<BuildingSignal, Texture>()
@@ -103,7 +103,7 @@ internal class CityActivityOverlay(private val density: Float) {
         return null
     }
 
-    fun draw(cue: Cue?, width: Int, height: Int, wallpaper: Boolean) {
+    fun draw(cue: Cue?, width: Int, height: Int) {
         currentHit = null
         roofHit = null
         if (cue == null) return
@@ -181,9 +181,10 @@ internal class CityActivityOverlay(private val density: Float) {
         val symbol = signal.symbol.take(15)
         val padding = 14f * density
         val textLeft = padding + 7f * density
-        val width = (maxOf(heading.measureText(symbol), label.measureText(signal.label), 58f * density) + textLeft + padding).roundToInt()
-        val height = (56f * density).roundToInt()
-        val bodyBottom = 47f * density
+        val labelWidth = if (wallpaper) 0f else maxOf(label.measureText(signal.label), 58f * density)
+        val width = (maxOf(heading.measureText(symbol), labelWidth) + textLeft + padding).roundToInt()
+        val bodyBottom = (if (wallpaper) 32f else 47f) * density
+        val height = (bodyBottom + 9f * density).roundToInt()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xf2202828.toInt() }
@@ -199,7 +200,7 @@ internal class CityActivityOverlay(private val density: Float) {
         paint.color = Color.BLACK or signal.kind.accent()
         canvas.drawCircle(padding - 1f * density, 17f * density, 2.7f * density, paint)
         canvas.drawText(symbol, textLeft, 21f * density, heading)
-        canvas.drawText(signal.label, textLeft, 36f * density, label)
+        if (!wallpaper) canvas.drawText(signal.label, textLeft, 36f * density, label)
 
         return upload(bitmap)
     }

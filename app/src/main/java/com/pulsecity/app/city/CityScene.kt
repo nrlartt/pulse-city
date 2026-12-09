@@ -66,9 +66,7 @@ internal enum class SceneWeather(val shaderId: Float) {
 internal data class CityAtmosphere(
     val theme: SceneTheme,
     val weather: SceneWeather,
-    val liveWeather: Boolean,
     val marketLight: Float,
-    val marketSource: Boolean,
 ) {
     companion object {
         fun from(input: SceneInput): CityAtmosphere {
@@ -102,9 +100,7 @@ internal data class CityAtmosphere(
             return CityAtmosphere(
                 theme,
                 reported ?: SceneWeather.None,
-                reported != null,
                 signal?.coerceIn(-1f, 1f) ?: 0f,
-                signal != null,
             )
         }
     }
@@ -113,6 +109,8 @@ internal data class CityAtmosphere(
 internal object CityScene {
     const val BOX_FLOATS = 12
     const val SPARK_FLOATS = 9
+    const val PLATFORM_TOP = -.01f
+    const val PLATFORM_MATERIAL = 9f
     private const val PLAZA_LEVEL = .03f
     private const val TOWER_BASE = .14f
     private const val ROOF_LIGHT_OFFSET = .49f
@@ -177,7 +175,7 @@ internal object CityScene {
         }
         val coastAccent = palette.shore
         blocks.box(0f, -.92f, 0f, 280f, .32f, 280f, palette.water, material = 6f)
-        blocks.box(1.1f, -.48f, -1.2f, 27f, .94f, 25.1f, palette.island, material = 5f)
+        blocks.box(1.1f, PLATFORM_TOP - .47f, -1.2f, 27f, .94f, 25.1f, palette.island, material = PLATFORM_MATERIAL)
         blocks.box(16.1f, -.44f, -1.4f, 8.7f, .84f, 12.3f, palette.district.intensity(.80f), material = 5f)
         blocks.box(.0f, -.43f, -14.65f, 23.5f, .8f, 6.7f, palette.staging.intensity(.65f), material = 5f)
         for (feature in ArtLandscape.scenery(atmosphere.theme)) {

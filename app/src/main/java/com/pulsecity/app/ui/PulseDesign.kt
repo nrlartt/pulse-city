@@ -28,11 +28,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulsecity.app.WalletUiState
@@ -241,8 +244,16 @@ internal fun SectionTitle(text: String) {
 internal fun Credit(modifier: Modifier = Modifier, source: MarketSource? = null) {
     val links = LocalUriHandler.current
     val provider = source ?: MarketSource.CoinGecko
-    Text(provider.credit, modifier.clickable { runCatching { links.openUri(provider.url) } }, color = Muted,
-        fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    if (provider == MarketSource.Mixed) {
+        Text(buildAnnotatedString {
+            withLink(LinkAnnotation.Url(MarketSource.CoinGecko.url)) { append("CoinGecko API") }
+            append(" · ")
+            withLink(LinkAnnotation.Url(MarketSource.GeckoTerminal.url)) { append("GeckoTerminal") }
+        }, modifier, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    } else {
+        Text(provider.credit, modifier.clickable { runCatching { links.openUri(provider.url) } }, color = Muted,
+            fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
 }
 
 @Composable
