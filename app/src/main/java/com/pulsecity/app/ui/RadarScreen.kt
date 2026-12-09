@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.sp
 import com.pulsecity.app.data.CityBuilding
 import com.pulsecity.app.data.CityRefreshStatus
 import com.pulsecity.app.data.CitySnapshot
+import com.pulsecity.app.data.MAX_RADAR_QUERY_LENGTH
+import com.pulsecity.app.data.MIN_RADAR_QUERY_LENGTH
+import com.pulsecity.app.data.MarketSource
+import com.pulsecity.app.data.RadarCatalog
 import com.pulsecity.app.data.RadarMode
 import com.pulsecity.app.data.radarPools
 import com.pulsecity.app.data.swapsLastHour
@@ -59,23 +63,84 @@ import kotlin.math.abs
 internal fun RadarScreen(
     snapshot: CitySnapshot?,
     refresh: CityRefreshStatus,
+    catalog: RadarCatalog,
+    search: RadarCatalog,
+    query: String,
+    onQuery: (String) -> Unit,
+    onCatalogRetry: (searching: Boolean) -> Unit,
     onToken: (String, String) -> Unit,
     onRefresh: () -> Unit,
 ) {
     var mode by rememberSaveable { mutableStateOf(RadarMode.Movers) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val buildings = snapshot?.buildings.orEmpty()
-    val pools = remember(buildings, mode, query) { radarPools(buildings, mode, query) }
-    val duplicateSymbols = remember(buildings) {
-        buildings.groupingBy { it.symbol.uppercase(Locale.ROOT) }.eachCount().filterValues { it > 1 }.keys
+    val term = query.trim()
+    val isQuery = mode == RadarMode.All && term.isNotEmpty()
+    val liveSearch = isQuery && term.length >= MIN_RADAR_QUERY_LENGTH
+    val buildings = remember(snapshot, catalog.pools, catalog.source) {
+        (withSource(snapshot?.buildings.orEmpty(), snapshot?.marketSource) + withSource(catalog.pools, catalog.source))
+            .distinctBy(CityBuilding::pool)
+    }
+    val pools = remember(buildings, mode, term, liveSearch, search.pools, search.source) {
+        val local = radarPools(buildings, mode, term)
+        if (liveSearch) {
+            val byPool = buildings.associateBy(CityBuilding::pool)
+            val remote = withSource(search.pools, search.source).map { result ->
+                byPool[result.pool]?.takeIf { it.token == result.token } ?: result
+            }
+            (remote + local)
+                .distinctBy(CityBuilding::pool)
+                .sortedBy {
+                    when {
+                        it.pool == term || it.token == term -> 0
+                        it.symbol.equals(term, ignoreCase = true) -> 1
+                        else -> 2
+                    }
+                }
+        } else local
+    }
+    val duplicateSymbols = remember(pools) {
+        pools.groupingBy { it.symbol.uppercase(Locale.ROOT) }.eachCount().filterValues { it > 1 }.keys
+    }
+    val provider = remember(pools) {
+        val providers = pools.mapNotNull(CityBuilding::marketSource).distinct()
+        if (providers.size > 1) MarketSource.Mixed else providers.singleOrNull()
     }
     val leader = pools.firstOrNull().takeUnless { mode == RadarMode.All }
     val listState = rememberLazyListState()
+    val focus = LocalFocusManager.current
     val selectMode = { next: RadarMode ->
         if (next != mode) {
+            focus.clearFocus()
             mode = next
             if (listState.firstVisibleItemIndex > 0) listState.requestScrollToItem(1)
         }
+    }
+    val editQuery = { next: String ->
+        onQuery(next)
+        if (listState.firstVisibleItemIndex > 0) listState.requestScrollToItem(1)
+    }
+    val working = if (liveSearch) search.loading else catalog.loading || refresh.isRefreshing
+    val saved = if (liveSearch) search.cached else catalog.cached || (!catalog.ready && refresh.isCached)
+    val headingStatus = when {
+        liveSearch && search.loading -> "Searching Solana pools"
+        liveSearch && search.error -> "Live search unavailable"
+        liveSearch && search.cached -> "Saved search results"
+        liveSearch && search.ready -> "Solana pool search"
+        catalog.loading -> "Updating market catalog"
+        catalog.ready && catalog.cached -> "Saved market catalog"
+        catalog.ready -> catalog.updatedAt?.let { "Catalog updated at ${localTime(it)}" } ?: "Solana market catalog"
+        snapshot != null -> "City snapshot · ${localTime(snapshot.updatedAt)}"
+        else -> "Awaiting market data"
+    }
+    val summary = when {
+        isQuery && !liveSearch -> "Enter at least $MIN_RADAR_QUERY_LENGTH characters to search beyond loaded pools."
+        liveSearch && search.loading -> "Showing matches in loaded pools while live search runs."
+        liveSearch && search.error -> "Showing matches in loaded pools."
+        liveSearch && search.cached -> "Saved search and loaded catalog matches."
+        isQuery -> "Matches across Solana and loaded pools."
+        catalog.error && !catalog.ready -> "Showing the latest city snapshot while the market catalog is unavailable."
+        mode == RadarMode.All && catalog.ready -> "Loaded Solana pools ranked by 24h volume."
+        mode == RadarMode.All -> "City pools ranked by 24h volume while the market catalog loads."
+        else -> mode.explanation
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -85,34 +150,42 @@ internal fun RadarScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp),
         ) {
             item("title") {
-                RadarHeading(snapshot, refresh, onRefresh)
+                RadarHeading(headingStatus, working, saved, onRefresh)
             }
             stickyHeader("modes") {
                 Column(Modifier.fillMaxWidth().background(Ink).padding(vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     RadarModes(mode, selectMode)
-                    if (mode == RadarMode.All) RadarSearch(query) { query = it }
+                    if (mode == RadarMode.All) RadarSearch(query, editQuery)
                 }
             }
-            if (snapshot == null) {
-                item("no-snapshot") {
-                    RadarEmpty(
-                        title = if (refresh.isRefreshing) "Loading Solana pools" else "Market data unavailable",
-                        detail = if (refresh.isRefreshing) "Fetching the latest city snapshot."
-                        else "Tap refresh to check the data feed again.",
-                    )
-                }
-            } else if (pools.isEmpty()) {
+            if (pools.isEmpty()) {
                 item("empty") {
+                    val unavailable = if (isQuery) liveSearch && search.error else catalog.error && buildings.isEmpty()
+                    val loading = working && (isQuery || buildings.isEmpty())
                     RadarEmpty(
                         title = when {
-                            mode == RadarMode.All && query.isNotBlank() -> "No matching pools"
+                            loading && isQuery -> "Searching pools"
+                            loading -> "Loading Solana pools"
+                            unavailable && isQuery -> "Live search unavailable"
+                            unavailable -> "Market catalog unavailable"
+                            isQuery -> "No matching pools"
                             else -> mode.emptyTitle
                         },
-                        detail = if (mode == RadarMode.All && query.isNotBlank()) {
-                            "Try another symbol, token name, mint address or pool address."
-                        } else mode.explanation,
-                        onClear = if (mode == RadarMode.All && query.isNotBlank()) ({ query = "" }) else null,
+                        detail = when {
+                            loading && isQuery -> "Checking the market catalog for this search."
+                            loading -> "Fetching the latest Solana market data."
+                            unavailable -> "Check your connection and try again."
+                            isQuery && !liveSearch -> summary
+                            isQuery -> "Try another symbol, token name, mint address or pool address."
+                            else -> summary
+                        },
+                        actionLabel = if (unavailable) "Retry" else "Clear search",
+                        onAction = when {
+                            unavailable -> ({ onCatalogRetry(liveSearch) })
+                            isQuery && !loading -> ({ editQuery("") })
+                            else -> null
+                        },
                     )
                 }
             } else {
@@ -124,7 +197,7 @@ internal fun RadarScreen(
                 }
                 val tail = if (leader == null) pools else pools.drop(1)
                 item("summary") {
-                    RadarSummary(mode, count = pools.size, hasRows = tail.isNotEmpty())
+                    RadarSummary(mode, isQuery, summary, count = pools.size, hasRows = tail.isNotEmpty())
                 }
                 itemsIndexed(tail, key = { _, pool -> pool.pool }) { index, pool ->
                     RadarRow(
@@ -133,37 +206,32 @@ internal fun RadarScreen(
                         rank = index + if (leader == null) 1 else 2,
                         showPoolId = pool.symbol.uppercase(Locale.ROOT) in duplicateSymbols,
                         last = index == tail.lastIndex,
-                        onClick = { onToken(pool.token, pool.pool) },
+                        onClick = {
+                            focus.clearFocus()
+                            onToken(pool.token, pool.pool)
+                        },
                     )
                 }
             }
         }
-        if (snapshot != null) {
+        if (provider != null) {
             HorizontalDivider(color = Stroke.copy(alpha = .7f))
             Row(Modifier.fillMaxWidth().background(Ink).padding(horizontal = 20.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Solana pools", color = Muted, style = MaterialTheme.typography.labelSmall)
-                Credit(source = snapshot.marketSource)
+                Credit(source = provider)
             }
         }
     }
 }
 
+private fun withSource(pools: List<CityBuilding>, source: MarketSource?): List<CityBuilding> =
+    if (source == null) pools else pools.map { if (it.marketSource == null) it.copy(marketSource = source) else it }
+
 @Composable
-private fun RadarHeading(snapshot: CitySnapshot?, refresh: CityRefreshStatus, onRefresh: () -> Unit) {
-    val saved = snapshot != null && (refresh.isCached || refresh.error != null)
-    val status = when {
-        refresh.isRefreshing -> "Updating snapshot"
-        snapshot == null -> "Awaiting data"
-        saved -> "Saved at ${localTime(snapshot.updatedAt)}"
-        else -> "Updated at ${localTime(snapshot.updatedAt)}"
-    }
-    val tint = when {
-        saved -> Amber
-        refresh.isRefreshing || snapshot != null -> Mint
-        else -> Muted
-    }
+private fun RadarHeading(status: String, working: Boolean, saved: Boolean, onRefresh: () -> Unit) {
+    val tint = if (saved) Amber else Mint
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -180,10 +248,10 @@ private fun RadarHeading(snapshot: CitySnapshot?, refresh: CityRefreshStatus, on
         Box(
             Modifier.size(48.dp).clip(shape).background(Panel).border(1.dp, Stroke, shape)
                 .semantics { contentDescription = "Refresh market data" }
-                .clickable(enabled = !refresh.isRefreshing, role = Role.Button, onClick = onRefresh),
+                .clickable(enabled = !working, role = Role.Button, onClick = onRefresh),
             contentAlignment = Alignment.Center,
         ) {
-            RadarRefreshIcon(if (refresh.isRefreshing) Muted else Mint)
+            RadarRefreshIcon(if (working) Muted else Mint)
         }
     }
 }
@@ -231,10 +299,10 @@ private fun RadarModes(selected: RadarMode, onSelect: (RadarMode) -> Unit) {
 private fun RadarSearch(query: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(
-        value = query, onValueChange = { onChange(it.take(80)) }, modifier = Modifier.fillMaxWidth(),
+        value = query, onValueChange = { onChange(it.take(MAX_RADAR_QUERY_LENGTH)) }, modifier = Modifier.fillMaxWidth(),
         label = { Text("Find a pool") }, placeholder = { Text("Symbol, name, mint or pool address") },
-        singleLine = true, shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        singleLine = true, shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         leadingIcon = {
             Canvas(Modifier.size(20.dp)) {
                 val radius = size.width * .25f
@@ -353,16 +421,21 @@ private fun ActivityBalance(pool: CityBuilding) {
 }
 
 @Composable
-private fun RadarSummary(mode: RadarMode, count: Int, hasRows: Boolean) {
+private fun RadarSummary(mode: RadarMode, isQuery: Boolean, detail: String, count: Int, hasRows: Boolean) {
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (mode == RadarMode.All) "City pools" else "Ranked pools", Modifier.semantics { heading() },
+            val title = when {
+                isQuery -> "Search results"
+                mode == RadarMode.All -> "Pool catalog"
+                else -> "Ranked pools"
+            }
+            Text(title, Modifier.semantics { heading() },
                 color = Cloud, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             Text("$count ${if (count == 1) "pool" else "pools"}", color = Muted,
                 style = MaterialTheme.typography.bodySmall)
         }
-        Text(mode.explanation, color = Muted, style = MaterialTheme.typography.bodySmall)
+        Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall)
         if (hasRows) Row(
             Modifier.fillMaxWidth().padding(top = 5.dp)
                 .background(Panel.copy(alpha = .86f), RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp))
@@ -416,12 +489,12 @@ private fun RadarArrow(color: Color) {
 }
 
 @Composable
-private fun RadarEmpty(title: String, detail: String, onClear: (() -> Unit)? = null) {
+private fun RadarEmpty(title: String, detail: String, actionLabel: String, onAction: (() -> Unit)? = null) {
     PanelCard(Modifier.padding(top = 5.dp)) {
         Glyph(PulseTab.Radar, Mint, Modifier.size(27.dp))
         Text(title, color = Cloud, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         Text(detail, color = Muted, style = MaterialTheme.typography.bodyMedium)
-        if (onClear != null) TextButton(onClear) { Text("Clear search") }
+        if (onAction != null) TextButton(onAction) { Text(actionLabel) }
     }
 }
 
@@ -467,12 +540,12 @@ private val RadarMode.explanation: String get() = when (this) {
     RadarMode.Movers -> "Largest absolute 24h price changes in this snapshot."
     RadarMode.Launches -> "Pools opened in the past 48 hours, youngest first."
     RadarMode.Activity -> "Most reported buys and sells in the past hour."
-    RadarMode.All -> "Search the current city snapshot by symbol, name, mint or pool address."
+    RadarMode.All -> "Search by symbol, name, mint or pool address."
 }
 
 private val RadarMode.emptyTitle: String get() = when (this) {
     RadarMode.Movers -> "No price moves reported"
     RadarMode.Launches -> "No recent pool launches"
     RadarMode.Activity -> "No hourly swaps reported"
-    RadarMode.All -> "No pools in this snapshot"
+    RadarMode.All -> "No pools loaded"
 }

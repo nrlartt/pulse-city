@@ -214,6 +214,7 @@ export function poolRows(value: unknown, requestedToken?: string): Building[] {
     const relationships = object(pool.relationships);
     const baseId = relationshipId(relationships.base_token);
     const quoteId = relationshipId(relationships.quote_token);
+    if (!baseId.startsWith("solana_")) return [];
     const base = baseId.replace(/^solana_/, "");
     const quote = quoteId.replace(/^solana_/, "");
     const address = label(attrs.address, 44);

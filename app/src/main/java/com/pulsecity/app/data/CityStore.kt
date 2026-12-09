@@ -33,6 +33,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class CityStore private constructor(private val context: Context) {
@@ -41,9 +42,14 @@ class CityStore private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cityCache = AtomicFile(File(context.filesDir, "city-snapshot.json"))
     private val districtCache = AtomicFile(File(context.filesDir, "district-snapshot.json"))
+    private val radarCache = AtomicFile(File(context.filesDir, "radar-catalog.json"))
     private val refreshMutex = Mutex()
     private val districtMutex = Mutex()
+    private val radarMutex = Mutex()
     private var cacheLoaded = false
+    private var radarCacheLoaded = false
+    private var radarLastAttempt = -ATTEMPT_SPACING_MILLIS
+    private var radarRetryAfter = 0L
     private var lastAttempt = -ATTEMPT_SPACING_MILLIS
     private var retryAfter = 0L
     private var districtLastAttempt = 0L
@@ -54,6 +60,8 @@ class CityStore private constructor(private val context: Context) {
     val snapshot = mutableSnapshot.asStateFlow()
     private val mutableRefreshStatus = MutableStateFlow(CityRefreshStatus())
     val refreshStatus = mutableRefreshStatus.asStateFlow()
+    private val mutableRadar = MutableStateFlow(RadarCatalog())
+    internal val radar = mutableRadar.asStateFlow()
     private val mutableSettings = MutableStateFlow(readSettings())
     val settings = mutableSettings.asStateFlow()
     private val mutableDistrict = MutableStateFlow(readDistrict())
@@ -80,6 +88,50 @@ class CityStore private constructor(private val context: Context) {
     }
 
     fun requestRefresh(force: Boolean = true) = scope.launch { refresh(force) }
+
+    internal suspend fun refreshRadar(force: Boolean = false) = withContext(Dispatchers.IO) {
+        radarMutex.withLock {
+            if (!radarCacheLoaded) {
+                radarCacheLoaded = true
+                runCatching { JSONObject(radarCache.readFully().toString(Charsets.UTF_8)).toRadarCatalog(cached = true) }
+                    .getOrNull()?.let { mutableRadar.value = it }
+            }
+            val now = SystemClock.elapsedRealtime()
+            val spacing = if (force) FORCED_ATTEMPT_SPACING_MILLIS else ATTEMPT_SPACING_MILLIS
+            if (now < radarRetryAfter || now - radarLastAttempt < spacing) return@withLock
+            radarLastAttempt = now
+            mutableRadar.value = radar.value.copy(loading = true, error = false)
+            try {
+                val response = requestJson(endpoint("/pools"))
+                val catalog = response.body.toRadarCatalog(response.isStale)
+                cache(radarCache, response.content)
+                mutableRadar.value = catalog
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (failure is HttpStatusException && failure.status == 429) {
+                    radarRetryAfter = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(failure.retryAfterSeconds ?: 60)
+                }
+                mutableRadar.value = radar.value.copy(error = true, cached = radar.value.ready)
+            } finally {
+                mutableRadar.value = radar.value.copy(loading = false)
+            }
+        }
+    }
+
+    internal suspend fun searchRadar(query: String): RadarCatalog = withContext(Dispatchers.IO) {
+        val term = query.trim()
+        require(term.length in MIN_RADAR_QUERY_LENGTH..MAX_RADAR_QUERY_LENGTH)
+        val encoded = URLEncoder.encode(term, Charsets.UTF_8.name())
+        try {
+            val response = requestJson(endpoint("/pools?query=$encoded"))
+            response.body.toRadarCatalog(response.isStale)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            RadarCatalog(error = true)
+        }
+    }
 
     /** Run in the owner's visible lifecycle. Cancellation stops scheduled foreground updates. */
     suspend fun refreshWhileVisible() {
@@ -139,7 +191,9 @@ class CityStore private constructor(private val context: Context) {
         }
     }
 
-    suspend fun token(address: String, pool: String? = null): TokenDetail = withContext(Dispatchers.IO) {
+    suspend fun token(
+        address: String, pool: String? = null, fallback: CityBuilding? = null, fallbackUpdatedAt: String? = null,
+    ): TokenDetail = withContext(Dispatchers.IO) {
         require(solanaAddress.matches(address)) { "Invalid Solana token address" }
         require(pool == null || solanaAddress.matches(pool)) { "Invalid Solana pool address" }
         val query = pool?.let { "?pool=$it" }.orEmpty()
@@ -155,10 +209,15 @@ class CityStore private constructor(private val context: Context) {
         } catch (failure: Exception) {
             refreshMutex.withLock { loadCache() }
             val city = snapshot.value
-            val candidates = districtBuildings.value + city?.buildings.orEmpty()
-            val cached = candidates.firstOrNull { it.token == address && (pool == null || it.pool == pool) }
-                ?: throw IOException(failure.displayMessage(), failure)
-            TokenDetail(city?.updatedAt.orEmpty(), cached, emptyList(), isCached = true)
+            fun matches(candidate: CityBuilding): Boolean = candidate.token == address && (pool == null || candidate.pool == pool)
+            if (fallback != null && matches(fallback)) {
+                return@withContext TokenDetail(fallbackUpdatedAt.orEmpty(), fallback, emptyList(), isCached = true)
+            }
+            val cached = (districtBuildings.value + city?.buildings.orEmpty()).firstOrNull(::matches)
+            if (cached != null) return@withContext TokenDetail(city?.updatedAt.orEmpty(), cached, emptyList(), isCached = true)
+            val catalog = radar.value
+            val catalogPool = catalog.pools.firstOrNull(::matches) ?: throw IOException(failure.displayMessage(), failure)
+            TokenDetail(catalog.updatedAt.orEmpty(), catalogPool, emptyList(), isCached = true)
         }
     }
 
@@ -365,6 +424,14 @@ class CityStore private constructor(private val context: Context) {
         }
     }
 }
+
+private fun JSONObject.toRadarCatalog(cached: Boolean) = RadarCatalog(
+    pools = getJSONArray("buildings").toBuildings(MAX_RADAR_POOLS),
+    source = MarketSource.parse(optString("source")),
+    ready = true,
+    cached = cached,
+    updatedAt = getString("updatedAt"),
+)
 
 class CityRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {

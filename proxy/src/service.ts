@@ -1,5 +1,6 @@
 import { DataCache, type Storage } from "./cache.ts";
 import { identityResponse } from "./identity.ts";
+import { catalogLifetime, loadPoolCatalog, searchLifetime, searchPools } from "./pool-catalog.ts";
 import {
   candles, coinCandles, emptyRisk, emptySky, includeTokens, isAddress, largeBuy, MarketClient, networkPath, poolRows, riskInfo, UpstreamError,
   type Building, type Candle, type Env, type MarketSource, type Risk, type Snapshot,
@@ -222,14 +223,29 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
     if (path === "/health") return json({ ok: true });
     const identity = identityResponse(path);
     if (identity) return identity;
+    const isCatalog = path === "/pools";
     const isDetails = path === "/district" || path.startsWith("/token/");
-    if (path !== "/city" && !isDetails) return errorJson(404, "Endpoint not found.");
-    if (limit && address && !await limit(address, isDetails ? "details" : "city")) {
+    if (path !== "/city" && !isCatalog && !isDetails) return errorJson(404, "Endpoint not found.");
+    const rawQuery = isCatalog ? url.searchParams.get("query") : null;
+    const query = rawQuery?.trim();
+    if (rawQuery && (rawQuery.length > 80 || /[\u0000-\u001f\u007f]/.test(rawQuery) || (query && query.length < 2))) {
+      return errorJson(400, "Enter a pool, token name, or address between 2 and 80 characters.");
+    }
+    if (limit && address && !await limit(address, isDetails || query ? "details" : "city")) {
       return errorJson(429, "Please wait before requesting more market data.", { "Retry-After": "60" });
     }
     if (path === "/city") {
       const snapshot = await cache.get(cityKey, cityLifetime, cityStaleLifetime, loadCity);
       return cachedJson({ ...snapshot.value, attribution }, snapshot.stale, cityLifetime);
+    }
+    if (isCatalog) {
+      const key = query
+        ? `v1:${market.mode}:search:${isAddress(query) ? `address:${query}` : `text:${query.toLowerCase()}`}`
+        : `v1:${market.mode}:catalog`;
+      const ttl = query ? searchLifetime : catalogLifetime;
+      const snapshot = await cache.get(key, ttl, cityStaleLifetime,
+        () => query ? searchPools(market, query) : loadPoolCatalog(market));
+      return cachedJson({ ...snapshot.value, attribution }, snapshot.stale, ttl);
     }
     if (path === "/district") {
       const tokens = url.searchParams.get("tokens")?.split(",").filter(Boolean) ?? [];

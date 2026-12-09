@@ -2,13 +2,13 @@
 
 Pulse City turns Solana’s long-tail liquidity pools into an interactive 3D Android live wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
 
-[Android releases](https://github.com/nrlartt/pulse-city/releases) · [Install v1.1.1 APK](https://github.com/nrlartt/pulse-city/releases/download/v1.1.1/pulse-city-v1.1.1.apk) · [Live city API](https://pulse-city-production.up.railway.app/city)
+[Android releases](https://github.com/nrlartt/pulse-city/releases) · [Install v1.2.0 APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.0/pulse-city-v1.2.0.apk) · [Live city API](https://pulse-city-production.up.railway.app/city)
 
 ## Features
 
-Pulse City includes a market radar, a home-screen widget, shareable pool cards, and ten wallpaper styles. Version 1.1.1 puts the CoinGecko credit on the city platform and adds a fee check before sending an optional memo. Follow the [walkthrough script](docs/demo-script.md) to see the features together.
+Pulse City includes a market radar, a home-screen widget, shareable pool cards, and ten wallpaper styles. Follow the [walkthrough script](docs/demo-script.md) to see the features together.
 
-- **Market Radar** ranks moves, recent launches and swap activity within the available city snapshot. Search by symbol, name, mint, or pool address and open the exact pool.
+- **Market Radar** ranks moves, recent launches, and swap activity across a wider Solana catalog. **All pools** also searches the live market by symbol, name, token mint, or pool address. Open any result to inspect the exact pool and add its token to **My District**.
 - **City activity** highlights a window and lifts a tappable bubble above the matching pool in the city and live wallpaper. Recent sampled buys, heavy hourly activity, new listings, and 24-hour price moves use the same snapshot as Radar. **Settings → Reduce motion** keeps the skyline still and leaves the signals accessible in the City list.
 - **My District rooftop lights** mark activity in watched pools. New pools get a three-band scaffold whose filled floors reflect current liquidity, with an outline when the measurement is unavailable. The in-app skyline guide and each new pool’s detail card explain the stages.
 - **Pulse City Radar widget** fits in one launcher row and shows how many pools are rising or falling, the highest-volume pool, and the latest observation time. Tap the title to open Radar or the featured pool to inspect it. Add it from City or the Android widget picker.
@@ -17,12 +17,12 @@ Pulse City includes a market radar, a home-screen widget, shareable pool cards, 
 ## Install and test
 
 1. Use an Android 8.0+ device with OpenGL ES 3.0, or an Android Studio emulator. The tested emulator uses Android 15, API 35.
-2. Download `pulse-city-v1.1.1.apk` from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
+2. Download `pulse-city-v1.2.0.apk` from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
 3. Install both on the emulator. Drag the files onto the emulator window or run the commands below. Open Fake Wallet and initialize a test account if prompted.
 
 ```sh
 adb install fakewallet-v1-release.apk
-adb install -r pulse-city-v1.1.1.apk
+adb install -r pulse-city-v1.2.0.apk
 ```
 
 4. Open **Pulse City** and let the first live snapshot load. Tap a building or select a pool below the preview. See its hourly price, liquidity, volume and available risk signals. Tap **Add to My District**.
@@ -80,15 +80,17 @@ From `proxy/`, use `npx wrangler secret put COINGECKO_API_KEY` for a paid key or
 | --- | --- |
 | `/onchain/networks/solana/trending_pools` | Supplies active buildings. 24-hour volume controls log-scaled height, liquidity controls footprint, 24-hour return controls color and emission, and buy/sell counts control roof particles. |
 | `/onchain/networks/solana/new_pools` | Adds new pools with scaffold geometry. Higher volume moves buildings toward the center. |
+| `/onchain/networks/solana/pools` | Adds pages of top pools to the Radar catalog alongside new and trending pools. |
+| `/onchain/search/pools` | Finds Solana pools beyond the catalog by token symbol, name, mint, or pool address. |
 | `/onchain/pools/megafilter` | Adds qualifying Solana pools when the configured plan supports it. |
 | `/onchain/networks/solana/tokens/{address}/info` | Supplies available GT Score and token authorities for risk badges, cracks, and subtle motion. Missing security fields appear as unavailable. |
 | `/onchain/networks/solana/pools/{pool}/trades` | Samples recent trades, allowing a sufficiently large recent buy to trigger a roof flare. |
 | `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | Supplies hourly closes for the chosen pool’s chart. |
 | `/coins/{id}/ohlc` | Supplies aggregate coin OHLC when a listed token’s pool history is unavailable. The chart identifies this data source. |
 | `/onchain/networks/solana/tokens/{address}/pools` | Finds pools for deep links and watchlist tokens outside the current city. |
-| `/global/fear_and_greed_chart` · `/global` | Sets storm, clear, or sunset from Fear & Greed when available, with 24-hour global market-cap change as the fallback. |
+| `/global/fear_and_greed_chart` · `/global` | Tints street and roof accents from Fear & Greed or 24-hour global market-cap change. |
 
-The proxy caches city snapshots for 90 seconds and token security metadata for 30 minutes. Cached snapshots keep their original timestamp. Missing upstream data and shared keyless rate limits can leave individual metrics or the hourly chart unavailable. Android keeps the last valid snapshot on disk so the wallpaper remains available offline. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
+The city snapshot contains up to 40 featured pools. Radar combines it with a separately refreshed catalog of up to 120 pools. **All pools** also requests live matches outside those lists. The proxy caches city snapshots for 90 seconds, catalog pages as a combined snapshot for three minutes, and token security metadata for 30 minutes. Android saves the last city snapshot and Radar catalog for offline use. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
 
 ## How Solana Mobile is used
 

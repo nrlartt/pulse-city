@@ -42,11 +42,16 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.withStarted
 import com.pulsecity.app.city.PulseWallpaperService
+import com.pulsecity.app.data.CityBuilding
+import com.pulsecity.app.data.MAX_RADAR_QUERY_LENGTH
+import com.pulsecity.app.data.MIN_RADAR_QUERY_LENGTH
+import com.pulsecity.app.data.RadarCatalog
 import com.pulsecity.app.data.WeatherStore
 import com.pulsecity.app.data.solanaAddress
 import com.pulsecity.app.ui.*
 import com.pulsecity.app.widget.PulseWidgetProvider
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 
@@ -80,12 +85,19 @@ class MainActivity : ComponentActivity() {
                 val district by store.district.collectAsState()
                 val districtBuildings by store.districtBuildings.collectAsState()
                 val refresh by store.refreshStatus.collectAsState()
+                val radarCatalog by store.radar.collectAsState()
                 val wallet by model.wallet.collectAsState()
                 val conditions by weatherStore.state.collectAsState()
                 var tab by rememberSaveable { mutableStateOf(PulseTab.City.name) }
                 var token by rememberSaveable { mutableStateOf<String?>(null) }
                 var pool by rememberSaveable { mutableStateOf<String?>(null) }
                 var memoReview by remember { mutableStateOf<MemoReview?>(null) }
+                var radarQuery by rememberSaveable { mutableStateOf("") }
+                var radarSearchAttempt by remember { mutableStateOf(0) }
+                val searchTerm = radarQuery.trim()
+                var radarSearch by remember(searchTerm, radarSearchAttempt) {
+                    mutableStateOf(RadarCatalog(loading = searchTerm.length >= MIN_RADAR_QUERY_LENGTH))
+                }
                 val currentTab = PulseTab.valueOf(tab)
                 val tabs = rememberSaveableStateHolder()
 
@@ -115,6 +127,20 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(currentTab, district.tokens) {
                     if (currentTab == PulseTab.District) store.districtDetails()
                 }
+                LaunchedEffect(currentTab) {
+                    if (currentTab == PulseTab.Radar) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            store.refreshRadar()
+                            delay(180_000L)
+                        }
+                    }
+                }
+                LaunchedEffect(currentTab, searchTerm, radarSearchAttempt) {
+                    if (currentTab == PulseTab.Radar && searchTerm.length >= MIN_RADAR_QUERY_LENGTH && !radarSearch.ready) {
+                        delay(350L)
+                        radarSearch = store.searchRadar(searchTerm)
+                    }
+                }
 
                 BackHandler(token != null || currentTab != PulseTab.City) {
                     if (token != null) {
@@ -138,17 +164,28 @@ class MainActivity : ComponentActivity() {
                         PulseHeader(wallet, onWallet = { token = null; tab = PulseTab.Wallet.name })
                         val activeToken = token
                         if (activeToken != null) {
+                            val selectedPool = pool
+                            val matches: (CityBuilding) -> Boolean = {
+                                it.token == activeToken && (selectedPool == null || it.pool == selectedPool)
+                            }
+                            val searchEntry = radarSearch.pools.firstOrNull(matches)
+                            val catalogEntry = radarCatalog.pools.firstOrNull(matches)
+                            val initial = snapshot?.buildings?.firstOrNull(matches) ?: districtBuildings.firstOrNull(matches)
+                                ?: searchEntry ?: catalogEntry
+                            val observedAt = when {
+                                initial === searchEntry && searchEntry != null -> radarSearch.updatedAt
+                                initial === catalogEntry && catalogEntry != null -> radarCatalog.updatedAt
+                                else -> snapshot?.updatedAt
+                            }
                             TokenScreen(
                                 address = activeToken,
-                                initial = snapshot?.buildings?.firstOrNull {
-                                    it.token == activeToken && (pool == null || it.pool == pool)
-                                } ?: districtBuildings.firstOrNull { it.token == activeToken && (pool == null || it.pool == pool) },
+                                initial = initial,
                                 watched = activeToken in district.tokens,
                                 wallet = wallet,
                                 marketSource = snapshot?.marketSource,
-                                snapshotTime = snapshot?.updatedAt,
+                                snapshotTime = observedAt,
                                 onBack = { token = null; pool = null },
-                                load = { store.token(activeToken, pool) },
+                                load = { store.token(activeToken, selectedPool, initial, observedAt) },
                                 onWatch = {
                                     if (activeToken !in district.tokens && district.tokens.size >= com.pulsecity.app.data.CityStore.MAX_DISTRICT_TOKENS) {
                                         Toast.makeText(this@MainActivity, "My District has 12 tokens. Remove one to add another.", Toast.LENGTH_LONG).show()
@@ -173,8 +210,20 @@ class MainActivity : ComponentActivity() {
                             )
                             PulseTab.Radar -> RadarScreen(
                                 snapshot, refresh,
+                                catalog = radarCatalog,
+                                search = radarSearch,
+                                query = radarQuery,
+                                onQuery = { radarQuery = it.take(MAX_RADAR_QUERY_LENGTH) },
+                                onCatalogRetry = { searching ->
+                                    if (searching) radarSearchAttempt++
+                                    else lifecycleScope.launch { store.refreshRadar(force = true) }
+                                },
                                 onToken = { address, poolAddress -> token = address; pool = poolAddress },
-                                onRefresh = { store.requestRefresh(force = true) },
+                                onRefresh = {
+                                    store.requestRefresh(force = true)
+                                    lifecycleScope.launch { store.refreshRadar(force = true) }
+                                    if (searchTerm.length >= MIN_RADAR_QUERY_LENGTH) radarSearchAttempt++
+                                },
                             )
                             PulseTab.Wallpapers -> WallpaperStudio(
                                 snapshot, district, districtBuildings, settings, conditions,

@@ -4,6 +4,20 @@ import kotlin.math.abs
 
 internal enum class RadarMode { Movers, Launches, Activity, All }
 
+internal const val MIN_RADAR_QUERY_LENGTH = 2
+internal const val MAX_RADAR_QUERY_LENGTH = 80
+internal const val MAX_RADAR_POOLS = 120
+
+internal data class RadarCatalog(
+    val pools: List<CityBuilding> = emptyList(),
+    val source: MarketSource? = null,
+    val loading: Boolean = false,
+    val error: Boolean = false,
+    val ready: Boolean = false,
+    val cached: Boolean = false,
+    val updatedAt: String? = null,
+)
+
 internal fun CityBuilding.swapsLastHour(): Long? {
     val buys = buys1h ?: return null
     val sells = sells1h ?: return null

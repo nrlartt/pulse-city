@@ -84,6 +84,74 @@ test("uses live fields and supplies a compact city, chart and district schema", 
   assert.equal(district.buildings[0].token, token);
 });
 
+test("catalog combines real upstream pages, removes duplicate pools and leaves city at 40", async () => {
+  const uniqueRow = (index: number) => {
+    const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    const value = 256 + index;
+    const address = "1".repeat(30) + alphabet[Math.floor(value / 58)] + alphabet[value % 58];
+    return { ...poolRow, id: `solana_${address}`, attributes: { ...poolRow.attributes, address } };
+  };
+  const pages: string[] = [];
+  let metadataCalls = 0;
+  const handler = createHandler({}, undefined, undefined, marketMock((url) => {
+    const kind = url.pathname.split("/").at(-1);
+    if (kind === "info" || kind === "trades") metadataCalls++;
+    if (kind !== "pools" && kind !== "new_pools" && kind !== "trending_pools") return undefined;
+    const page = Number(url.searchParams.get("page") ?? 1);
+    pages.push(`${kind}:${page}`);
+    const offset = (kind === "pools" ? 0 : kind === "new_pools" ? 59 : 99) + ((page - 1) * 20);
+    return Response.json({ data: Array.from({ length: 20 }, (_, index) => uniqueRow(offset + index)), included: tokens });
+  }));
+  const [first, cached] = await Promise.all([handler(request("/pools")), handler(request("/pools"))]);
+  assert.equal(first.status, 200);
+  const catalog = await first.json();
+  assert.deepEqual(pages, ["pools:1", "pools:2", "pools:3", "new_pools:1", "new_pools:2", "trending_pools:1"]);
+  assert.equal(catalog.source, "geckoterminal");
+  assert.equal(catalog.buildings.length, 119);
+  assert.equal(new Set(catalog.buildings.map((building: { pool: string }) => building.pool)).size, 119);
+  assert.deepEqual(await cached.json(), catalog);
+  assert.equal(metadataCalls, 0);
+  const city = await (await handler(request("/city"))).json();
+  assert.equal(city.buildings.length, 40);
+  assert.ok(metadataCalls > 0);
+});
+
+test("search uses the Solana endpoint, caches text searches, and preserves the actual fallback provider", async () => {
+  const providers: string[] = [];
+  const handler = createHandler({ COINGECKO_API_KEY: "fixture-pro" }, undefined, undefined, marketMock((url, headers) => {
+    assert.ok(url.pathname.endsWith("/search/pools"));
+    assert.equal(url.searchParams.get("query"), "Test Coin");
+    assert.equal(url.searchParams.get("network"), "solana");
+    assert.equal(url.searchParams.get("page"), "1");
+    providers.push(url.hostname);
+    if (url.hostname === "pro-api.coingecko.com") return new Response(null, { status: 503 });
+    assert.equal(headers.has("x-cg-pro-api-key"), false);
+    return undefined;
+  }));
+  const first = await (await handler(request("/pools?query=%20Test%20Coin%20"))).json();
+  const cached = await (await handler(request("/pools?query=test%20coin"))).json();
+  assert.equal(first.source, "geckoterminal");
+  assert.equal(first.buildings[0].source, "geckoterminal");
+  assert.equal(first.buildings[0].token, token);
+  assert.deepEqual(cached, first);
+  assert.deepEqual(providers, ["pro-api.coingecko.com", "api.geckoterminal.com"]);
+});
+
+test("search by mint includes matching quote-side tokens and search by pool opens the exact pool", async () => {
+  const handler = createHandler({}, undefined, undefined, marketMock((url) => {
+    assert.ok(url.pathname.endsWith("/search/pools"));
+    return undefined;
+  }));
+  const mint = await (await handler(request(`/pools?query=${quote}`))).json();
+  const byPool = await (await handler(request(`/pools?query=${pool}`))).json();
+  assert.equal(mint.buildings.length, 1);
+  assert.equal(mint.buildings[0].token, quote);
+  assert.equal(mint.buildings[0].pool, pool);
+  assert.equal(byPool.buildings.length, 1);
+  assert.equal(byPool.buildings[0].token, token);
+  assert.equal(byPool.buildings[0].pool, pool);
+});
+
 test("uses listed-coin candles when the pool chart is rate limited and keeps volume absent", async () => {
   const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
   const handler = createHandler({}, undefined, undefined, marketMock((url) => {
@@ -203,6 +271,13 @@ test("limits public routes, validates addresses, and implements HEAD without an 
   assert.equal((await handler(request("/token/~invalid"))).status, 400);
   assert.equal((await handler(request(`/token/${token}?pool=invalid`))).status, 400);
   assert.equal((await handler(request(`/district?tokens=${Array(13).fill(token).join(",")}`))).status, 400);
+  assert.equal((await handler(request("/pools?query=x"))).status, 400);
+  assert.equal((await handler(request(`/pools?query=${"x".repeat(81)}`))).status, 400);
+  assert.equal((await handler(request(`/pools?query=${"%20".repeat(81)}`))).status, 400);
+  assert.equal((await handler(request("/pools?query=a%0ab"))).status, 400);
+  assert.equal((await handler(request("/pools?query=%0Aab"))).status, 400);
+  assert.equal((await handler(request("/pools?query=test"), "blocked")).status, 429);
+  assert.equal((await handler(request("/pools"), "blocked")).status, 429);
   assert.equal((await handler(request("/city"), "blocked")).status, 429);
   assert.equal((await handler(request("/city", { method: "POST" }))).status, 405);
   const health = await handler(request("/health", { method: "HEAD" }));
