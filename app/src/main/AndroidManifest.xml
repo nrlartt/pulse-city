@@ -11,6 +11,9 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="solana-wallet" />
         </intent>
+        <intent>
+            <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
     </queries>
 
     <application

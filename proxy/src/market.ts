@@ -21,6 +21,7 @@ export interface Building extends Risk {
   symbol: string;
   name: string;
   coingeckoId: string | null;
+  volume1h?: number | null;
   volume24h: number | null;
   liquidityUsd: number | null;
   priceUsd: number | null;
@@ -230,6 +231,7 @@ export function poolRows(value: unknown, requestedToken?: string): Building[] {
     const createdAt = timestamp(attrs.pool_created_at);
     const ageHours = createdAt === null ? null : Math.max(0, (Date.now() - Date.parse(createdAt)) / hourMillis);
     const transactions = object(object(attrs.transactions).h1);
+    const volume = object(attrs.volume_usd);
     return [{
       id: address,
       pool: address,
@@ -237,7 +239,8 @@ export function poolRows(value: unknown, requestedToken?: string): Building[] {
       symbol,
       name: label(info.name, 70) || symbol,
       coingeckoId: /^[a-z0-9-]+$/.test(coinId) ? coinId : null,
-      volume24h: nonnegative(object(attrs.volume_usd).h24),
+      volume1h: nonnegative(volume.h1),
+      volume24h: nonnegative(volume.h24),
       liquidityUsd: nonnegative(attrs.reserve_in_usd),
       priceUsd: nonnegative(useQuote ? attrs.quote_token_price_usd : attrs.base_token_price_usd),
       priceChange24h: useQuote ? null : numeric(object(attrs.price_change_percentage).h24),

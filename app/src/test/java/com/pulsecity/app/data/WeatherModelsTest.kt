@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Locale
 
 class WeatherModelsTest {
     @Test fun classifiesReportedWeatherWithoutInventingUnknownConditions() {
@@ -25,6 +26,22 @@ class WeatherModelsTest {
         assertEquals(29.0, area.longitude, 0.00001)
         assertNull(WeatherArea.create(Double.NaN, 29.0, "Istanbul"))
         assertNull(WeatherArea.create(41.0, 180.1, "Istanbul"))
+    }
+
+    @Test fun looksUpPlaceNamesInTheirLocalLanguage() {
+        assertEquals("tr", weatherSearchLanguage("Moskova", Locale.ENGLISH))
+        assertEquals("tr", weatherSearchLanguage("Istanbul", Locale.forLanguageTag("tr-TR")))
+        assertEquals("en", weatherSearchLanguage("Moscow", Locale.ROOT))
+    }
+
+    @Test fun treatsSnowDepthAndSnowfallAsSeparateOptionalMeasurements() {
+        assertEquals(15, weatherSnowDepthCm(.15))
+        assertEquals(0, weatherSnowDepthCm(0.0))
+        assertEquals(.12, weatherSnowfallCm(.12))
+        assertNull(weatherSnowDepthCm(Double.NaN))
+        assertNull(weatherSnowDepthCm(-.15))
+        assertNull(weatherSnowfallCm(Double.POSITIVE_INFINITY))
+        assertNull(weatherSnowfallCm(-.12))
     }
 
     @Test fun preservesSolarInstantsAcrossDaylightSavingChanges() {

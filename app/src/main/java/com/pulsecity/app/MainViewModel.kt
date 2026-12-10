@@ -7,7 +7,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.funkatronics.encoders.Base58
 import com.pulsecity.app.data.CityStore
-import com.pulsecity.app.data.SeekerStatus
+import com.pulsecity.app.data.SeekerAccess
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
@@ -16,6 +16,7 @@ import com.solanamobile.seekerconnect.android.MwaSeekerLink
 import com.solanamobile.seekerconnect.android.SharedPreferencesAuthorizationCache
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
 data class WalletUiState(
     val address: String? = null,
     val busy: Boolean = false,
-    val seekerStatus: SeekerStatus? = null,
+    val seekerAccess: SeekerAccess? = null,
     val message: String? = null,
     val transaction: String? = null,
     val transactionChain: String? = null,
@@ -40,17 +41,22 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
     val wallet = mutableWallet.asStateFlow()
     private var walletChain = store.settings.value.chain
     private var seekerConnect = adapter(walletChain)
+    private var seekerJob: Job? = null
 
     init {
         viewModelScope.launch {
             store.settings.map { it.chain }.distinctUntilChanged().collectLatest { chain ->
                 if (walletChain != chain) {
+                    seekerJob?.cancel()
                     walletChain = chain
                     seekerConnect = adapter(chain)
                     mutableWallet.value = WalletUiState()
                     store.clearSeeker()
                 }
-                seekerConnect.restore()?.accounts?.firstOrNull()?.address?.let(::connected)
+                val restoredAddress = seekerConnect.restore()?.accounts?.firstOrNull()?.address
+                if (mutableWallet.value.address == null && !mutableWallet.value.busy) {
+                    if (restoredAddress == null) store.clearSeeker() else connected(restoredAddress)
+                }
             }
         }
     }
@@ -77,6 +83,7 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
     fun disconnect() = viewModelScope.launch {
         perform {
             seekerConnect.disconnect()
+            seekerJob?.cancel()
             store.clearSeeker()
             mutableWallet.value = WalletUiState(busy = true)
             "Wallet disconnected."
@@ -117,12 +124,13 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
     }
 
     private fun connected(address: String) {
-        mutableWallet.update { it.copy(address = address, seekerStatus = null) }
-        viewModelScope.launch {
-            val chain = walletChain
-            val status = store.verifySeeker(address)
+        seekerJob?.cancel()
+        val chain = walletChain
+        mutableWallet.update { it.copy(address = address, seekerAccess = null) }
+        seekerJob = viewModelScope.launch {
+            val access = store.verifySeeker(address, chain)
             mutableWallet.update {
-                if (it.address == address && chain == walletChain) it.copy(seekerStatus = status) else it
+                if (it.address == address && chain == walletChain) it.copy(seekerAccess = access) else it
             }
         }
     }

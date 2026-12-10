@@ -1,14 +1,14 @@
 # Pulse City
 
-Pulse City turns Solana’s long-tail liquidity pools into an interactive 3D Android live wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
+Pulse City turns live Solana liquidity pools into an interactive 3D Android wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
 
-[Android releases](https://github.com/nrlartt/pulse-city/releases) · [Install v1.2.0 APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.0/pulse-city-v1.2.0.apk) · [Live city API](https://pulse-city-production.up.railway.app/city)
+[Download the signed Android APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.3/pulse-city-v1.2.3.apk) · [Release notes and checksums](https://github.com/nrlartt/pulse-city/releases/tag/v1.2.3) · [Live city API](https://pulse-city-production.up.railway.app/city)
 
 ## Features
 
 Pulse City includes a market radar, a home-screen widget, shareable pool cards, and ten wallpaper styles. Follow the [walkthrough script](docs/demo-script.md) to see the features together.
 
-- **Market Radar** ranks moves, recent launches, and swap activity across a wider Solana catalog. **All pools** also searches the live market by symbol, name, token mint, or pool address. Open any result to inspect the exact pool and add its token to **My District**.
+- **Market Radar** opens in **Alpha**, a shortlist of Solana pools with measurable trading activity. Each signal shows the evidence behind it and the pool’s liquidity. **Explore** offers movers, new pools, activity rankings, and search by symbol, name, token mint, or pool address. Open any result to inspect the exact pool and add its token to **My District**.
 - **City activity** highlights a window and lifts a tappable bubble above the matching pool in the city and live wallpaper. Recent sampled buys, heavy hourly activity, new listings, and 24-hour price moves use the same snapshot as Radar. **Settings → Reduce motion** keeps the skyline still and leaves the signals accessible in the City list.
 - **My District rooftop lights** mark activity in watched pools. New pools get a three-band scaffold whose filled floors reflect current liquidity, with an outline when the measurement is unavailable. The in-app skyline guide and each new pool’s detail card explain the stages.
 - **Pulse City Radar widget** fits in one launcher row and shows how many pools are rising or falling, the highest-volume pool, and the latest observation time. Tap the title to open Radar or the featured pool to inspect it. Add it from City or the Android widget picker.
@@ -17,12 +17,12 @@ Pulse City includes a market radar, a home-screen widget, shareable pool cards, 
 ## Install and test
 
 1. Use an Android 8.0+ device with OpenGL ES 3.0, or an Android Studio emulator. The tested emulator uses Android 15, API 35.
-2. Download `pulse-city-v1.2.0.apk` from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
+2. Download the `pulse-city-v*.apk` asset from the linked release. For an emulator, also download `fakewallet-v1-release.apk` from the [official Solana Mobile Fake Wallet release](https://github.com/solana-mobile/mobile-wallet-adapter/releases/tag/v2.2.1).
 3. Install both on the emulator. Drag the files onto the emulator window or run the commands below. Open Fake Wallet and initialize a test account if prompted.
 
 ```sh
 adb install fakewallet-v1-release.apk
-adb install -r pulse-city-v1.2.0.apk
+adb install -r path/to/downloaded-pulse-city.apk
 ```
 
 4. Open **Pulse City** and let the first live snapshot load. Tap a building or select a pool below the preview. See its hourly price, liquidity, volume and available risk signals. Tap **Add to My District**.
@@ -34,15 +34,15 @@ On an Android device with a [compatible wallet](https://wallets.solanamobile.com
 
 ## Screenshots
 
-<img src="docs/screenshots/v1.1/wallpaper-studio.png" width="214" alt="Pacific Coast in Wallpaper Studio with the selected city's weather and local time" /> <img src="docs/screenshots/v1.1/market-radar.png" width="214" alt="Market Radar ranking live pool movements" /> <img src="docs/screenshots/v1.1/android-widget.png" width="214" alt="Android home screen with the Pulse City Radar widget and live wallpaper" /> <img src="docs/screenshots/v1.1/signed-district.png" width="214" alt="A watchlist signed with Solana Mobile Fake Wallet" />
+<img src="docs/screenshots/store/01-home-screen.webp" width="214" alt="Android home screen with the Pulse City Radar widget and Porcelain Dawn live wallpaper" /> <img src="docs/screenshots/store/03-market-radar.webp" width="214" alt="Alpha radar with activity signals and pool liquidity" /> <img src="docs/screenshots/store/04-wallpaper-studio.webp" width="214" alt="Aurora Fjord live preview in Wallpaper Studio" /> <img src="docs/screenshots/store/06-my-district.webp" width="214" alt="A watchlist signed with Solana Mobile Fake Wallet on Devnet" />
 
 These screenshots were captured on Android 15.
 
 ## Wallpaper studio
 
-Open **Styles** to preview Pacific Coast, Alpine Lake, Aurora Fjord, Porcelain Dawn, and Eclipse Atlas. The five illustrated scenes combine original landscapes with custom 3D terrain and market-driven towers. Market Pulse, Golden Harbor, Blueprint, and Midnight are also available. The chosen style applies to the in-app city and any active Pulse City wallpaper. **Set as wallpaper** opens Android’s wallpaper picker for first-time setup.
+Open **Styles** to choose Market Pulse, Golden Harbor, Blueprint, Midnight, Neon Night, or Porcelain Dawn. The chosen style applies to the in-app city and any active Pulse City wallpaper. **Set as wallpaper** opens Android’s wallpaper picker for first-time setup.
 
-To unlock **Neon Night**, connect a wallet that holds a Seeker Genesis Token. Check your verification status in **Settings → Seeker perks**, then select the theme in **Styles**.
+The **Seeker collection** includes Pacific Coast, Alpine Lake, Aurora Fjord, and Eclipse Atlas. Connect a wallet holding a Seeker Genesis Token or SKR to use these four live wallpapers. Review each verification result in **Settings → Seeker perks**.
 
 Enable **Local weather** and choose a city or tap **Use my area**. City search works without location permission. The approximate-location option reads the device’s location on request while the app is visible. The app saves the chosen area locally to update conditions while the wallpaper is visible. **Forget saved area** clears the location and weather cache. When weather is unavailable, the renderer uses the theme’s sky.
 
@@ -90,13 +90,13 @@ From `proxy/`, use `npx wrangler secret put COINGECKO_API_KEY` for a paid key or
 | `/onchain/networks/solana/tokens/{address}/pools` | Finds pools for deep links and watchlist tokens outside the current city. |
 | `/global/fear_and_greed_chart` · `/global` | Tints street and roof accents from Fear & Greed or 24-hour global market-cap change. |
 
-The city snapshot contains up to 40 featured pools. Radar combines it with a separately refreshed catalog of up to 120 pools. **All pools** also requests live matches outside those lists. The proxy caches city snapshots for 90 seconds, catalog pages as a combined snapshot for three minutes, and token security metadata for 30 minutes. Android saves the last city snapshot and Radar catalog for offline use. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
+The city snapshot contains up to 40 featured pools. **Alpha** prefers a recent catalog of up to 120 pools. It can use the city snapshot if the catalog is unavailable or saved. Alpha marks saved data and expires signals after 30 minutes. **Explore** combines the catalog and city snapshot, and searches the live market for matches outside those lists. The proxy caches city snapshots for 90 seconds, catalog pages as a combined snapshot for three minutes, and token security metadata for 30 minutes. Android saves the last city snapshot and Radar catalog for offline use. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
 
 ## How Solana Mobile is used
 
 - **Mobile Wallet Adapter.** The official Kotlin template’s Seeker Connect SDK uses MWA for wallet authorization, signing the current district, and signing and submitting a Solana Memo transaction. Mainnet is available in Settings. Market pools always follow Solana mainnet. The production host serves a Digital Asset Links statement for the release signing certificate. [Solana Mobile MWA guide](https://docs.solanamobile.com/android-native/using_mobile_wallet_adapter)
 - **Native live wallpaper.** A `WallpaperService` and the in-app preview share an instanced OpenGL ES 3 renderer. Launcher offsets affect parallax. Draws pause offscreen, target 30 fps, and refresh market data at the configured visible interval. Android’s 15-minute WorkManager minimum applies in the background.
-- **Seeker Genesis Token.** The connected address is checked on mainnet against Token-2022 group and metadata-pointer data. Holders can select **Neon Night**. The default themes work with any compatible wallet. [SGT verification](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token)
+- **Seeker collection.** Two read-only checks on Solana mainnet verify Seeker Genesis Token group and metadata pointers and look for a positive balance of the official SKR mint in the connected wallet. Either check can unlock the collection. [Seeker Genesis Token](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token) · [SKR](https://docs.solanamobile.com/solana-mobile-stack/skr)
 
 ```mermaid
 flowchart LR
@@ -115,6 +115,6 @@ The low-poly meshes are under [`app/src/main/assets/models`](app/src/main/assets
 
 ## Development timeline
 
-Pulse City began on December 8, 2026 with the native Android wallpaper, the first market-driven scene, a CoinGecko proxy, and wallet-signed watchlists. The v1.0.0 release records the initial implementation. Version 1.1.0 expands the city’s visual language and adds a native widget, Market Radar, and the Wallpaper Studio.
+Pulse City began on December 8, 2026 with the native Android wallpaper, the first market-driven scene, a CoinGecko proxy, and wallet-signed watchlists. Version 1.1.0 added the widget, Market Radar, and Wallpaper Studio. Version 1.2 expanded pool discovery. Subsequent updates added the Alpha shortlist, SKR and Seeker Genesis Token eligibility, address copying, and weather-driven snow cover.
 
 The [release checklist](docs/release-checklist.md) records installation, widget and wallet smoke tests on Android 15, proxy verification, and the steps to reproduce them.

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -16,8 +17,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -34,8 +36,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke as Outline
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,9 +49,11 @@ import com.pulsecity.app.data.CitySnapshot
 import com.pulsecity.app.data.LocalWeatherState
 import com.pulsecity.app.data.PulseDistrict
 import com.pulsecity.app.data.WallpaperStyle
+import com.pulsecity.app.data.WeatherLocationStatus
 import com.pulsecity.app.data.WeatherPlace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import java.time.ZoneId
 import kotlin.math.sin
@@ -62,21 +66,40 @@ internal fun WallpaperStudio(
     settings: CitySettings,
     conditions: LocalWeatherState,
     onStyle: (String) -> Unit,
-    onUseWallpaper: () -> Unit,
+    onUseWallpaper: (String) -> Unit,
+    wallpaperPlacement: String?,
+    onSeekerPerks: () -> Unit,
     onToken: (String, String?) -> Unit,
     onToggleWeather: (Boolean) -> Unit,
     onSelectPlace: (WeatherPlace) -> Unit,
     onUseLocation: () -> Unit,
+    weatherLocationStatus: WeatherLocationStatus,
+    onLocationSettings: () -> Unit,
     onRemoveArea: () -> Unit,
     searchCities: suspend (String) -> List<WeatherPlace>,
     onLink: (String) -> Unit,
 ) {
-    val style = WallpaperStyle.fromKey(settings.effectiveTheme)
+    var previewOnlyKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeStyle = WallpaperStyle.fromKey(settings.effectiveTheme)
+    val style = previewOnlyKey?.let { WallpaperStyle.fromKey(it) } ?: activeStyle
+    val canApply = style.isAvailable(settings.seekerUnlocked)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val chooseStyle: (WallpaperStyle) -> Unit = { option ->
+        if (option.isAvailable(settings.seekerUnlocked)) {
+            previewOnlyKey = null
+            onStyle(option.key)
+        } else previewOnlyKey = option.key
+        scope.launch {
+            if (settings.reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
+        }
+    }
     val weather = conditions.weather.takeIf { settings.localWeatherEnabled }
     val cityZone = conditions.zoneId.takeIf { settings.localWeatherEnabled }
     var pickingCity by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -92,7 +115,7 @@ internal fun WallpaperStudio(
                         Modifier.fillMaxWidth().padding(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        PreviewLabel("Preview")
+                        PreviewLabel(if (canApply) "Preview" else "Preview only")
                         Spacer(Modifier.weight(1f))
                         if (weather != null) {
                             val condition = weather.condition.label
@@ -113,18 +136,33 @@ internal fun WallpaperStudio(
                     }
                 }
             }
+            if (canApply) {
+                PrimaryButton("Set as wallpaper", {
+                    onUseWallpaper(style.key)
+                    previewOnlyKey = null
+                }, Modifier.fillMaxWidth().padding(top = 10.dp))
+                if (wallpaperPlacement != null) {
+                    Text(wallpaperPlacement, Modifier.padding(top = 7.dp), color = Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                SecondaryButton("Check eligibility", onSeekerPerks, Modifier.fillMaxWidth().padding(top = 10.dp))
+                TextButton(onClick = { previewOnlyKey = null }) { Text("Back to active style") }
+            }
         }
         item {
-            SectionTitle("Styles")
+            SectionTitle("Standard styles")
             LazyRow(Modifier.fillMaxWidth().selectableGroup().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(studioStyles, key = WallpaperStyle::key) { option ->
-                    StyleCard(option, option == style, option != WallpaperStyle.Neon || settings.seekerUnlocked) {
-                        onStyle(option.key)
+                items(standardStyles, key = WallpaperStyle::key) { option ->
+                    StyleCard(option, option == style, canApply = true, modifier = Modifier.width(124.dp)) {
+                        chooseStyle(option)
                     }
                 }
             }
-            PrimaryButton("Set as wallpaper", onUseWallpaper, Modifier.fillMaxWidth().padding(top = 10.dp))
+        }
+        item {
+            SeekerCollection(style, settings.seekerUnlocked, onSeekerPerks, chooseStyle)
         }
         item {
             val clock by produceState(ZonedDateTime.now(cityZone ?: ZoneId.systemDefault()), cityZone) {
@@ -144,8 +182,7 @@ internal fun WallpaperStudio(
                         SectionTitle("Local weather")
                         Text("Match the sky to your city’s weather.", color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
                     }
-                    Switch(checked = settings.localWeatherEnabled, onCheckedChange = onToggleWeather,
-                        modifier = Modifier.semantics { contentDescription = "Local weather" })
+                    PulseSwitch("Local weather", settings.localWeatherEnabled, onToggleWeather)
                 }
                 if (settings.localWeatherEnabled || conditions.hasArea) {
                     HorizontalDivider(color = Stroke)
@@ -167,11 +204,13 @@ internal fun WallpaperStudio(
                         Text("Couldn’t refresh the weather.", color = Amber, fontSize = 12.sp)
                     }
                     if (settings.localWeatherEnabled) {
+                        val locating = weatherLocationStatus == WeatherLocationStatus.Locating
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             SecondaryButton(if (conditions.hasArea) "Change city" else "Choose city", { pickingCity = true },
                                 Modifier.weight(1f))
-                            TextButton(onUseLocation, enabled = !conditions.isRefreshing) { Text("Use my area") }
+                            TextButton(onUseLocation, enabled = !locating) { Text(if (locating) "Locating…" else "Use my area") }
                         }
+                        WeatherLocationFeedback(weatherLocationStatus, onLocationSettings)
                         if (!conditions.hasArea) Text("Saves an approximate area on this device for weather refreshes.",
                             color = Muted, fontSize = 12.sp)
                     }
@@ -187,6 +226,22 @@ internal fun WallpaperStudio(
         onDismiss = { pickingCity = false },
         onGeoNames = { onLink("https://www.geonames.org/") },
     )
+}
+
+@Composable
+private fun WeatherLocationFeedback(status: WeatherLocationStatus, onSettings: () -> Unit) {
+    val message = when (status) {
+        WeatherLocationStatus.PermissionRequired -> "Allow approximate location for Pulse City in Android settings."
+        WeatherLocationStatus.LocationOff -> "Turn on Location in Android settings to use your area."
+        WeatherLocationStatus.Unavailable -> "Android couldn’t find your area. Try again or choose a city."
+        else -> return
+    }
+    Text(message, color = Amber, style = MaterialTheme.typography.bodySmall)
+    when (status) {
+        WeatherLocationStatus.PermissionRequired -> TextButton(onSettings) { Text("App permissions") }
+        WeatherLocationStatus.LocationOff -> TextButton(onSettings) { Text("Location settings") }
+        else -> Unit
+    }
 }
 
 @Composable
@@ -268,10 +323,41 @@ private fun CitySearchDialog(
 
 private data class StylePalette(val sky: Color, val horizon: Color, val ground: Color, val glow: Color)
 
-private val featuredStyles = listOf(
-    WallpaperStyle.Coast, WallpaperStyle.Alpine, WallpaperStyle.Aurora, WallpaperStyle.Porcelain, WallpaperStyle.Eclipse,
-)
-private val studioStyles = featuredStyles + WallpaperStyle.entries.filterNot(featuredStyles::contains)
+private val seekerStyles = WallpaperStyle.entries.filter(WallpaperStyle::requiresSeeker)
+private val standardStyles = WallpaperStyle.entries.filterNot(WallpaperStyle::requiresSeeker)
+
+@Composable
+private fun SeekerCollection(
+    selected: WallpaperStyle,
+    unlocked: Boolean,
+    onSeekerPerks: () -> Unit,
+    onStyle: (WallpaperStyle) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(CardShape).background(Panel)
+            .background(Brush.verticalGradient(listOf(Lavender.copy(alpha = .08f), Color.Transparent)))
+            .border(1.dp, Lavender.copy(alpha = .26f), CardShape).padding(13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionTitle("Seeker collection")
+        if (!unlocked) {
+            Text("Unlock with a Seeker Genesis Token or SKR in your connected wallet.", color = Muted,
+                fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            seekerStyles.chunked(2).forEach { styles ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    styles.forEach { style ->
+                        StyleCard(style, style == selected, style.isAvailable(unlocked), Modifier.weight(1f)) {
+                            onStyle(style)
+                        }
+                    }
+                }
+            }
+        }
+        if (!unlocked) SecondaryButton("Check eligibility", onSeekerPerks, Modifier.fillMaxWidth())
+    }
+}
 
 private fun paletteFor(style: WallpaperStyle) = when (style) {
     WallpaperStyle.Coast -> StylePalette(Color(0xFF596D76), Color(0xFFBBCCBF), Color(0xFF244A4A), Color(0xFF9CE0C9))
@@ -287,15 +373,16 @@ private fun paletteFor(style: WallpaperStyle) = when (style) {
 }
 
 @Composable
-private fun StyleCard(style: WallpaperStyle, selected: Boolean, open: Boolean, onClick: () -> Unit) {
+private fun StyleCard(style: WallpaperStyle, selected: Boolean, canApply: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val palette = paletteFor(style)
     val shape = RoundedCornerShape(12.dp)
-    Column(Modifier.width(124.dp).clip(shape).background(Panel)
+    Column(modifier.clip(shape).background(Panel)
         .border(if (selected) 1.5.dp else 1.dp, if (selected) palette.glow else Stroke, shape)
-        .selectable(selected = selected, enabled = open, role = Role.RadioButton, onClick = onClick)) {
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .semantics { if (!canApply) stateDescription = "Preview only" }) {
         Box(Modifier.fillMaxWidth().height(70.dp)) {
             StyleThumbnail(palette, style, Modifier.fillMaxSize())
-            if (selected) {
+            if (selected && canApply) {
                 Canvas(Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp).background(Ink, CircleShape)) {
                     val first = Offset(size.width * .27f, size.height * .52f)
                     val joint = Offset(size.width * .44f, size.height * .68f)
@@ -303,8 +390,14 @@ private fun StyleCard(style: WallpaperStyle, selected: Boolean, open: Boolean, o
                     drawLine(palette.glow, first, joint, 1.6.dp.toPx(), StrokeCap.Round)
                     drawLine(palette.glow, joint, last, 1.6.dp.toPx(), StrokeCap.Round)
                 }
-            } else if (!open) {
-                Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) { PreviewLabel("Seeker") }
+            } else if (!canApply) {
+                Canvas(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).background(Ink, CircleShape)) {
+                    val stroke = Outline(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                    drawArc(Cloud, 180f, 180f, false, Offset(size.width * .38f, size.height * .24f),
+                        Size(size.width * .24f, size.height * .44f), style = stroke)
+                    drawRoundRect(Cloud, Offset(size.width * .29f, size.height * .46f),
+                        Size(size.width * .42f, size.height * .28f), CornerRadius(1.2.dp.toPx()), style = stroke)
+                }
             }
         }
         Text(style.title, Modifier.padding(horizontal = 7.dp, vertical = 6.dp), color = if (selected) palette.glow else Cloud,

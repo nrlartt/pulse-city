@@ -14,6 +14,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as PathStroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalUriHandler
@@ -277,6 +280,36 @@ internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifi
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cloud), border = BorderStroke(1.dp, Stroke)) {
         Text(text, fontWeight = FontWeight.SemiBold)
     }
+}
+
+@Composable
+internal fun PulseSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = Modifier.semantics { contentDescription = label },
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Ink,
+            checkedTrackColor = Mint,
+            checkedBorderColor = Mint,
+            uncheckedThumbColor = Cloud,
+            uncheckedTrackColor = Color(0xFF323A3C),
+            uncheckedBorderColor = Color(0xFF87938F),
+        ),
+        thumbContent = {
+            Canvas(Modifier.size(12.dp)) {
+                val stroke = 1.5.dp.toPx()
+                val mark = if (checked) Mint else Ink
+                if (checked) {
+                    val joint = Offset(size.width * .42f, size.height * .69f)
+                    drawLine(mark, Offset(size.width * .19f, size.height * .47f), joint, stroke, StrokeCap.Round)
+                    drawLine(mark, joint, Offset(size.width * .81f, size.height * .30f), stroke, StrokeCap.Round)
+                } else {
+                    drawLine(mark, Offset(size.width * .24f, center.y), Offset(size.width * .76f, center.y), stroke, StrokeCap.Round)
+                }
+            }
+        },
+    )
 }
 
 @Composable

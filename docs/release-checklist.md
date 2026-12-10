@@ -12,14 +12,15 @@ Run these checks with the exact signed APK intended for release. Record the vers
 ## Device smoke test
 
 1. Open **City**. Tap a building and a visible activity bubble, then confirm both open their exact pool. Enable **Reduce motion** and verify that city signals remain accessible in the activity list.
-2. Apply a style in Android’s live wallpaper picker. On the launcher, tap an unobstructed building or bubble. Switch themes, test **Local weather** with a chosen city, and check that the visible source links open correctly.
-3. Add the Radar widget. Confirm its title opens Radar and the featured row opens its exact pool. Share a pool card and confirm that Android Sharesheet receives a legible PNG with data attribution.
+   In **Radar → Alpha**, open a signal and compare its pool with the detail screen. Open **Explore** and search by symbol or pool address.
+2. Apply a style to the home and lock screens in Android’s live wallpaper picker. Lock the device while Pulse City is open, wake it, and confirm that the skyline renders on the lock screen. On the launcher, tap an unobstructed building or bubble. Switch themes and test **Local weather** against the selected city’s sky conditions and snow cover.
+3. Add the Radar widget. Confirm its title opens Radar and the featured row opens its exact pool. Copy and paste the token mint and pool address from **On-chain details** to verify their full values. Share a pool card and confirm that Android Sharesheet receives a legible PNG with data attribution.
 4. Add a pool to **My District**. Approve wallet authorization and sign the district message. Verify the **Signed** state, then edit the list and check that it clears the signature. An unfunded test account can sign the district message. A memo transaction requires funds for its network fee. [Mobile Wallet Adapter](https://docs.solanamobile.com/android-native/using_mobile_wallet_adapter)
 5. Capture current screenshots and the walkthrough from the validated build. Update the README release link when the APK is available publicly. [Walkthrough script](demo-script.md) · [Android releases](https://github.com/nrlartt/pulse-city/releases)
 
 ## Seeker verification
 
-Connect with a wallet that holds a Seeker Genesis Token. In **Settings → Seeker perks**, verify the holder status, then select **Neon Night** in **Styles** and confirm it renders in Android’s launcher. Disconnect the wallet and check that the style locks again. Repeat the verification with an account that has no Genesis Token. [Seeker Genesis Token verification](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token)
+On a Seeker, connect the primary Seed Vault Wallet account. In **Settings → Seeker perks**, confirm that **Seeker Genesis Token** reports **Verified** or **SKR** reports **Held**. In **Styles → Seeker collection**, choose Pacific Coast, Alpine Lake, Aurora Fjord, or Eclipse Atlas and apply it in Android’s wallpaper picker. Confirm it renders on the launcher. Disconnect the wallet and confirm that the live wallpaper falls back to Market Pulse. Open a locked style and confirm that it renders in the studio preview while access to the wallpaper picker stays locked. Neon Night remains available under **Standard styles**. [Seeker Genesis Token](https://docs.solanamobile.com/solana-mobile-stack/seeker-genesis-token) · [SKR](https://docs.solanamobile.com/solana-mobile-stack/skr)
 
 ## Store distribution
 
@@ -27,6 +28,7 @@ The signed build includes `arm64-v8a`. Before a store release, prepare the listi
 
 ## Verification record
 
+- The signed 1.2.3 APK installed on a clean Android 15 emulator. City and Alpha loaded live venue data, and the selected signal opened the exact pool and its hourly chart. A fresh Fake Wallet authorization on Devnet signed the watchlist and My District displayed **Signed**. The Android unit tests, release lint and proxy tests passed.
 - The signed app ran on Android 15 with Pixel Launcher. One widget row held the compact card. The title and featured pool opened their intended destinations. Android Sharesheet received an attributed pool card.
 - Fake Wallet authorized the app and signed the district message. A previous memo test reached devnet fee-payer validation with an unfunded account. Seeker Genesis Token parsing was checked with mainnet account data and unit tests. Verification on a physical Seeker remains pending.
 - A city signal appeared in the app and launcher wallpaper, and tapping its bubble opened the exact pool. Reduce motion stopped automatic animation and kept signals accessible in the list. The pool chart accepted a tap on an hourly close.

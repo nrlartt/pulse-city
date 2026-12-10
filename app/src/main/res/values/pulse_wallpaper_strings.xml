@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pulse_wallpaper_description">The Solana market as a living city. Data by CoinGecko.</string>
+    <string name="pulse_wallpaper_picker_unavailable">Android could not open the live wallpaper picker.</string>
+    <string name="pulse_wallpaper_applied_both">Pulse City is active on the home and lock screens.</string>
+    <string name="pulse_wallpaper_applied_lock">Pulse City is active on the lock screen.</string>
+    <string name="pulse_wallpaper_applied_home">Pulse City is active on the home screen. A separate lock screen wallpaper is set.</string>
+    <string name="pulse_wallpaper_applied_shared">Pulse City is active on the home screen. Android reports no separate lock screen wallpaper.</string>
 </resources>

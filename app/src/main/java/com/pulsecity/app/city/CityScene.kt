@@ -67,6 +67,8 @@ internal data class CityAtmosphere(
     val theme: SceneTheme,
     val weather: SceneWeather,
     val marketLight: Float,
+    val snowCover: Float,
+    val fallingSnow: Boolean,
 ) {
     companion object {
         fun from(input: SceneInput): CityAtmosphere {
@@ -98,9 +100,11 @@ internal data class CityAtmosphere(
                 else -> null
             }
             return CityAtmosphere(
-                theme,
-                reported ?: SceneWeather.None,
-                signal?.coerceIn(-1f, 1f) ?: 0f,
+                theme = theme,
+                weather = reported ?: SceneWeather.None,
+                marketLight = signal?.coerceIn(-1f, 1f) ?: 0f,
+                snowCover = sqrt(((input.weather?.snowDepthCm ?: 0) / 20f).coerceIn(0f, 1f)),
+                fallingSnow = reported == SceneWeather.Snow || (input.weather?.snowfallCm ?: 0.0) > 0.0,
             )
         }
     }

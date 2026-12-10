@@ -1,12 +1,15 @@
 package com.pulsecity.app
 
 import android.Manifest
+import android.app.Activity
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -14,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,24 +50,39 @@ import com.pulsecity.app.data.CityBuilding
 import com.pulsecity.app.data.MAX_RADAR_QUERY_LENGTH
 import com.pulsecity.app.data.MIN_RADAR_QUERY_LENGTH
 import com.pulsecity.app.data.RadarCatalog
+import com.pulsecity.app.data.WeatherLocationStatus
 import com.pulsecity.app.data.WeatherStore
 import com.pulsecity.app.data.solanaAddress
 import com.pulsecity.app.ui.*
 import com.pulsecity.app.widget.PulseWidgetProvider
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 
 private data class MemoReview(val chain: String, val token: String? = null)
 
 class MainActivity : ComponentActivity() {
     private var deepLink by mutableStateOf<Pair<String, String?>?>(null)
     private var openRadar by mutableStateOf(false)
+    private var wallpaperPlacement by mutableStateOf<String?>(null)
+    private var weatherLocationStatus by mutableStateOf(WeatherLocationStatus.Idle)
+    private var weatherLocationJob: Job? = null
     private val weatherStore by lazy { WeatherStore.get(applicationContext) }
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            lifecycleScope.launch {
+                val placement = withContext(Dispatchers.IO) { detectWallpaperPlacement() }
+                wallpaperPlacement = placement?.let(::getString)
+            }
+        }
+    }
     private val weatherPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) updateWeatherArea()
-        else Toast.makeText(this, "Location permission was denied. You can choose a city instead.", Toast.LENGTH_LONG).show()
+        else weatherLocationStatus = WeatherLocationStatus.PermissionRequired
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +111,7 @@ class MainActivity : ComponentActivity() {
                 var token by rememberSaveable { mutableStateOf<String?>(null) }
                 var pool by rememberSaveable { mutableStateOf<String?>(null) }
                 var memoReview by remember { mutableStateOf<MemoReview?>(null) }
+                var showSeekerPerks by rememberSaveable { mutableStateOf(false) }
                 var radarQuery by rememberSaveable { mutableStateOf("") }
                 var radarSearchAttempt by remember { mutableStateOf(0) }
                 val searchTerm = radarQuery.trim()
@@ -228,17 +248,33 @@ class MainActivity : ComponentActivity() {
                             PulseTab.Wallpapers -> WallpaperStudio(
                                 snapshot, district, districtBuildings, settings, conditions,
                                 onStyle = { store.updateSettings(theme = it) },
-                                onUseWallpaper = ::openWallpaper,
+                                onUseWallpaper = { key ->
+                                    store.updateSettings(theme = key)
+                                    if (store.settings.value.effectiveTheme == key) openWallpaper()
+                                },
+                                wallpaperPlacement = wallpaperPlacement,
+                                onSeekerPerks = { showSeekerPerks = true },
                                 onToken = { address, poolAddress -> token = address; pool = poolAddress },
-                                onToggleWeather = store::setLocalWeather,
-                                onSelectPlace = { place -> lifecycleScope.launch { weatherStore.selectPlace(place) } },
+                                onToggleWeather = { enabled ->
+                                    if (!enabled) clearWeatherLocationRequest()
+                                    store.setLocalWeather(enabled)
+                                },
+                                onSelectPlace = { place ->
+                                    clearWeatherLocationRequest()
+                                    lifecycleScope.launch { weatherStore.selectPlace(place) }
+                                },
                                 onUseLocation = ::useWeatherLocation,
-                                onRemoveArea = weatherStore::clearLocation,
+                                weatherLocationStatus = weatherLocationStatus,
+                                onLocationSettings = ::openWeatherLocationSettings,
+                                onRemoveArea = {
+                                    clearWeatherLocationRequest()
+                                    weatherStore.clearLocation()
+                                },
                                 searchCities = weatherStore::searchCities,
                                 onLink = ::openLink,
                             )
                             PulseTab.District -> DistrictScreen(
-                                district, districtBuildings, wallet, snapshot?.marketSource,
+                                district, districtBuildings, wallet,
                                 onToken = { token = it; pool = null },
                                 onRemove = { store.toggleWatch(it) },
                                 onSign = {
@@ -261,12 +297,23 @@ class MainActivity : ComponentActivity() {
                                 onInterval = { store.updateSettings(refreshMinutes = it) },
                                 onReduceMotion = store::setReduceMotion,
                                 onChain = { store.updateSettings(chain = it) },
+                                onConnectWallet = { model.connect(this@MainActivity) },
                                 onCheckSeeker = { model.checkSeeker() },
                                 onLink = ::openLink,
                             )
                         } }
                     }
                 }
+                if (showSeekerPerks) SeekerPerksDialog(
+                    unlocked = settings.seekerUnlocked,
+                    wallet = wallet,
+                    onConnect = {
+                        showSeekerPerks = false
+                        model.connect(this@MainActivity)
+                    },
+                    onCheck = model::checkSeeker,
+                    onClose = { showSeekerPerks = false },
+                )
                 memoReview?.let { review ->
                     AlertDialog(
                         onDismissRequest = { memoReview = null },
@@ -291,16 +338,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        PulseWallpaperService.cityIsForeground.value = true
-    }
-
-    override fun onStop() {
-        PulseWallpaperService.cityIsForeground.value = false
-        super.onStop()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -321,31 +358,82 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateWeatherArea() {
-        lifecycleScope.launch {
-            lifecycle.withStarted { }
+        if (weatherLocationJob?.isActive == true) return
+        weatherLocationStatus = WeatherLocationStatus.Locating
+        weatherLocationJob = lifecycleScope.launch {
             val lookup = coroutineContext.job
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_STOP) lookup.cancel()
             }
-            lifecycle.addObserver(observer)
             try {
-                if (!weatherStore.useDeviceLocation()) {
-                    Toast.makeText(this@MainActivity, "Approximate location unavailable. Choose a city instead.", Toast.LENGTH_LONG).show()
-                }
+                lifecycle.withStarted { }
+                lifecycle.addObserver(observer)
+                val result = weatherStore.useDeviceLocation()
+                weatherLocationStatus = result
+                if (result == WeatherLocationStatus.Idle) weatherStore.refresh(force = true)
             } finally {
                 lifecycle.removeObserver(observer)
+                if (weatherLocationJob == lookup && weatherLocationStatus == WeatherLocationStatus.Locating) {
+                    weatherLocationStatus = WeatherLocationStatus.Idle
+                }
             }
         }
     }
 
+    private fun clearWeatherLocationRequest() {
+        weatherLocationJob?.cancel()
+        weatherLocationStatus = WeatherLocationStatus.Idle
+    }
+
+    private fun openWeatherLocationSettings() {
+        val intent = when (weatherLocationStatus) {
+            WeatherLocationStatus.LocationOff -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            WeatherLocationStatus.PermissionRequired -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", packageName, null))
+            else -> return
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Open Android settings to allow approximate location.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openWallpaper() {
+        wallpaperPlacement = null
+        val manager = WallpaperManager.getInstance(this)
+        if (!manager.isWallpaperSupported || !manager.isSetWallpaperAllowed) {
+            Toast.makeText(this, R.string.pulse_wallpaper_picker_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
         val component = ComponentName(this, PulseWallpaperService::class.java)
         try {
-            startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+            wallpaperPicker.launch(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
                 .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Live wallpaper preview is unavailable on this device.", Toast.LENGTH_LONG).show()
+            try {
+                wallpaperPicker.launch(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.pulse_wallpaper_picker_unavailable, Toast.LENGTH_LONG).show()
+            }
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun detectWallpaperPlacement(): Int? = try {
+        val manager = WallpaperManager.getInstance(this)
+        val pulse = ComponentName(this, PulseWallpaperService::class.java)
+        val onHome = manager.getWallpaperInfo(WallpaperManager.FLAG_SYSTEM)?.component == pulse
+        val onLock = manager.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.component == pulse
+        when {
+            onHome && onLock -> R.string.pulse_wallpaper_applied_both
+            onLock -> R.string.pulse_wallpaper_applied_lock
+            onHome && manager.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0 -> R.string.pulse_wallpaper_applied_home
+            onHome -> R.string.pulse_wallpaper_applied_shared
+            else -> null
+        }
+    } catch (_: SecurityException) {
+        null
     }
 
     private fun pinWidget() {

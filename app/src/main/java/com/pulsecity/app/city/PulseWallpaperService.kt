@@ -1,7 +1,8 @@
 package com.pulsecity.app.city
 
-import android.app.WallpaperManager
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
+import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -13,7 +14,6 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.ViewConfiguration
 import com.pulsecity.app.data.CityStore
-import com.pulsecity.app.data.MarketSource
 import com.pulsecity.app.data.WeatherStore
 import com.pulsecity.app.data.WallpaperStyle
 import kotlinx.coroutines.CoroutineScope
@@ -26,28 +26,23 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class PulseWallpaperService : WallpaperService() {
     override fun onCreateEngine(): Engine = PulseEngine()
 
-    internal companion object {
-        val cityIsForeground = MutableStateFlow(false)
-    }
-
     private inner class PulseEngine : Engine() {
         private val city = CityRenderer(this@PulseWallpaperService, wallpaper = true)
         private val drawing = WallpaperSurface(city)
         private val store by lazy { CityStore.get(this@PulseWallpaperService) }
         private val weather by lazy { WeatherStore.get(this@PulseWallpaperService) }
+        private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val slop = ViewConfiguration.get(this@PulseWallpaperService).scaledTouchSlop
         private var viewing: Job? = null
         private var refreshing: Job? = null
         private var weatherRefresh: Job? = null
-        private var launcherVisible = false
         private var touchX = 0f
         private var touchY = 0f
         private var tapCandidate = false
@@ -67,17 +62,10 @@ class PulseWallpaperService : WallpaperService() {
                 reduceMotion = settings.reduceMotion || !ValueAnimator.areAnimatorsEnabled(),
                 zoneId = weather.state.value.zoneId.takeIf { settings.localWeatherEnabled },
             )
-            scope.launch { cityIsForeground.collect { updateDrawingVisibility() } }
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
-            launcherVisible = visible
-            updateDrawingVisibility()
-        }
-
-        private fun updateDrawingVisibility() {
-            val visible = launcherVisible && (isPreview || !cityIsForeground.value)
             drawing.setVisible(visible)
             if (visible && viewing == null) {
                 viewing = scope.launch {
@@ -155,17 +143,17 @@ class PulseWallpaperService : WallpaperService() {
         }
 
         private fun openWallpaperTarget(x: Float, y: Float) {
+            if (keyguard?.isKeyguardLocked == true) return
             val now = SystemClock.uptimeMillis()
             if (now - lastTapAt < 650) return
             val building = city.pick(x, y)
-            val intent = when {
-                building != null -> {
-                    val link = Uri.Builder().scheme("pulsecity").authority("token").appendPath(building.token)
-                        .appendQueryParameter("pool", building.pool).build()
-                    Intent(Intent.ACTION_VIEW, link).setPackage(packageName)
-                }
-                city.hitsPlatformCredit(x, y) -> Intent(Intent.ACTION_VIEW, Uri.parse(MarketSource.CoinGecko.url))
-                else -> return
+            val intent = if (building != null) {
+                val link = Uri.Builder().scheme("pulsecity").authority("token").appendPath(building.token)
+                    .appendQueryParameter("pool", building.pool).build()
+                Intent(Intent.ACTION_VIEW, link).setPackage(packageName)
+            } else {
+                val credit = city.platformCreditAt(x, y) ?: return
+                Intent(Intent.ACTION_VIEW, Uri.parse(credit.url))
             }
             lastTapAt = now
             try {

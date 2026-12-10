@@ -1,5 +1,9 @@
 package com.pulsecity.app.data
 
+import com.pulsecity.app.data.SeekerStatus.NOT_HELD
+import com.pulsecity.app.data.SeekerStatus.UNAVAILABLE
+import com.pulsecity.app.data.SeekerStatus.VERIFIED
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,6 +23,36 @@ class SeekerVerifierTest {
         assertFalse(SeekerVerifier.hasSgtExtensions(wrongMetadata))
         assertFalse(SeekerVerifier.hasSgtExtensions(wrongGroup))
         assertFalse(SeekerVerifier.hasSgtExtensions(truncated))
+    }
+
+    @Test
+    fun skrRequiresPositiveRawBalanceOfTheOfficialMintInTheConnectedWallet() {
+        val skr = "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3"
+        val wallet = "GT22s89nU4iWFkNXj1Bw6uYhJJWDRPpShHt4Bk8f99Te"
+        val different = "5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj"
+        assertTrue(SeekerVerifier.isSkrHolding(skr, wallet, wallet, "1"))
+        assertTrue(SeekerVerifier.isSkrHolding(skr, wallet, wallet, "18446744073709551615"))
+        assertFalse(SeekerVerifier.isSkrHolding(different, wallet, wallet, "10"))
+        assertFalse(SeekerVerifier.isSkrHolding(skr, different, wallet, "10"))
+        for (invalid in listOf("0", "-1", "0.01", "18446744073709551616", "")) {
+            assertFalse(SeekerVerifier.isSkrHolding(skr, wallet, wallet, invalid))
+        }
+    }
+
+    @Test
+    fun eitherCredentialGrantsAccessIndependently() {
+        assertTrue(SeekerAccess(VERIFIED, UNAVAILABLE).unlocked)
+        assertTrue(SeekerAccess(UNAVAILABLE, VERIFIED).unlocked)
+        assertFalse(SeekerAccess(NOT_HELD, UNAVAILABLE).unlocked)
+        assertFalse(SeekerAccess(NOT_HELD, NOT_HELD).unlocked)
+    }
+
+    @Test
+    fun cachedAccessRetainsOnlyPreviouslyVerifiedButCurrentlyUnavailableProof() {
+        val outage = SeekerAccess(NOT_HELD, UNAVAILABLE)
+        assertEquals(SeekerAccess(NOT_HELD, VERIFIED), outage.retainingCachedProof(false, true))
+        assertEquals(outage, outage.retainingCachedProof(true, false))
+        assertFalse(SeekerAccess(NOT_HELD, NOT_HELD).retainingCachedProof(true, true).unlocked)
     }
 
     // Public mainnet mint 5mXbkqKz883aufhAsx3p5Z1NcvD2ppZbdTTznM6oUKLj from Solana Mobile's SGT docs.

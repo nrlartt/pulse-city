@@ -6,6 +6,7 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.roundToInt
 
 internal const val WEATHER_SOURCE_URL = "https://open-meteo.com/"
@@ -13,6 +14,8 @@ internal const val WEATHER_SOURCE_URL = "https://open-meteo.com/"
 enum class WeatherCondition(val label: String) {
     CLEAR("Clear"), CLOUDY("Cloudy"), FOG("Fog"), RAIN("Rain"), SNOW("Snow"), STORM("Thunderstorm"),
 }
+
+internal enum class WeatherLocationStatus { Idle, Locating, PermissionRequired, LocationOff, Unavailable }
 
 data class LocalWeather(
     val condition: WeatherCondition,
@@ -22,6 +25,8 @@ data class LocalWeather(
     val zoneId: ZoneId? = null,
     val solarDays: List<LocalSolarDay> = emptyList(),
     val latitude: Double? = null,
+    val snowDepthCm: Int? = null,
+    val snowfallCm: Double? = null,
 )
 
 data class LocalSolarDay(
@@ -90,7 +95,21 @@ internal fun JSONObject.toLocalWeather(): LocalWeather {
         zone,
         zone?.let { dailySolarTimes(it) }.orEmpty(),
         weatherLatitude(optDouble("latitude")),
+        weatherSnowDepthCm(observed.optDouble("snow_depth")),
+        weatherSnowfallCm(observed.optDouble("snowfall")),
     )
+}
+
+internal fun weatherSnowDepthCm(meters: Double): Int? =
+    meters.takeIf { it in 0.0..100.0 }?.times(100)?.roundToInt()
+
+internal fun weatherSnowfallCm(centimeters: Double): Double? =
+    centimeters.takeIf { it.isFinite() && it >= 0.0 }
+
+internal fun weatherSearchLanguage(query: String, locale: Locale): String = when {
+    // The Turkish name matches a different locality when the geocoder uses English.
+    query.equals("Moskova", ignoreCase = true) -> "tr"
+    else -> locale.language.takeIf { it.length == 2 } ?: "en"
 }
 
 internal fun weatherZone(value: String?): ZoneId? = try {

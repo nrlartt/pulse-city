@@ -5,6 +5,7 @@ import android.opengl.GLES30.*
 import android.opengl.Matrix
 import android.os.SystemClock
 import com.pulsecity.app.data.LocalWeather
+import com.pulsecity.app.data.MarketSource
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
@@ -46,6 +47,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
     private lateinit var particles: ParticleBatch
     private var screenVao = 0
     private var platformCreditTexture = 0
+    private var platformCreditSource: MarketSource? = null
 
     @Volatile var source = SceneInput()
     @Volatile var parallax = 0f
@@ -64,9 +66,8 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         if (wallpaper) {
             city.use()
             city.sampler("uPlatformCredit", PlatformCredit.TEXTURE_UNIT)
-            glActiveTexture(GL_TEXTURE0 + PlatformCredit.TEXTURE_UNIT)
-            platformCreditTexture = PlatformCredit.load(assets)
-            glActiveTexture(GL_TEXTURE0)
+            platformCreditTexture = 0
+            platformCreditSource = null
         }
         sky = Program(CityShaders.screenVertex, CityShaders.skyFragment)
         backdrop = BackdropTexture(assets)
@@ -97,6 +98,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
             beacons.update(newGeometry.beacons)
             particles.update(newGeometry.sparks)
             activity?.update(input.snapshot, newGeometry.picks, input.reduceMotion, elapsed)
+            if (wallpaper) updatePlatformCredit(input.snapshot?.let(PlatformCredit::source))
             preparedFor = input
             geometry = newGeometry
         }
@@ -111,7 +113,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         val time = if (input.reduceMotion) 0f else elapsed
         val angle = .59f + time * .011f + orbitShift * .42f
         val aspect = width.toFloat() / height
-        val platformCreditVisible = platformCreditTexture != 0 && input.snapshot?.let(PlatformCredit::usesCoinGecko) == true
+        val displayedCredit = platformCreditSource.takeIf { platformCreditTexture != 0 }
         val atmosphere = frame.atmosphere
         val clock = currentCalendar(input.weather, input.zoneId)
         matrices.update(angle, aspect, wallpaper, atmosphere.theme)
@@ -139,7 +141,8 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         city.matrix("uProjection", matrices.camera)
         city.vector("uEye", matrices.eyeX, matrices.eyeY, matrices.eyeZ)
         city.value("uTime", time)
-        city.value("uPlatformCreditVisible", if (platformCreditVisible) 1f else 0f)
+        city.value("uSnowCover", atmosphere.snowCover)
+        city.value("uPlatformCreditVisible", if (displayedCredit != null) 1f else 0f)
         city.value("uRoofGlow", cue?.roofGlow ?: 0f)
         if (cue == null) city.vector("uWindowPulse", 0f, 0f, 0f, 0f) else {
             val tint = Rgb(cue.signal.kind.accent())
@@ -163,11 +166,12 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         sparks.value("uPointScale", min(width, height) / 14f)
         if (!input.reduceMotion) particles.draw()
 
-        if (atmosphere.weather in precipitationConditions) {
+        if (atmosphere.fallingSnow || atmosphere.weather in rainConditions) {
             glDisable(GL_DEPTH_TEST)
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
             precipitation.use()
             precipitation.atmosphere(atmosphere, clock)
+            precipitation.value("uFallingSnow", if (atmosphere.fallingSnow) 1f else 0f)
             precipitation.value("uTime", time)
             precipitation.value("uAspect", aspect)
             screen()
@@ -183,7 +187,16 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         }
         glDisable(GL_BLEND)
         glDepthMask(true)
-        picking = PickingFrame(matrices.camera.copyOf(), width, height, frame.picks, platformCreditVisible)
+        picking = PickingFrame(matrices.camera.copyOf(), width, height, frame.picks, displayedCredit)
+    }
+
+    private fun updatePlatformCredit(source: MarketSource?) {
+        if (platformCreditSource == source) return
+        if (platformCreditTexture != 0) glDeleteTextures(1, intArrayOf(platformCreditTexture), 0)
+        glActiveTexture(GL_TEXTURE0 + PlatformCredit.TEXTURE_UNIT)
+        platformCreditTexture = if (source == null) 0 else PlatformCredit.load(assets, source)
+        glActiveTexture(GL_TEXTURE0)
+        platformCreditSource = source
     }
 
     private fun currentCalendar(weather: LocalWeather?, selectedZone: ZoneId?): SceneCalendar {
@@ -229,15 +242,18 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
         return best
     }
 
-    fun hitsPlatformCredit(x: Float, y: Float): Boolean {
-        val frame = picking?.takeIf(PickingFrame::platformCreditVisible) ?: return false
-        val (origin, direction) = frame.rayAt(x, y) ?: return false
-        if (direction[1] >= -.00001f) return false
+    fun platformCreditAt(x: Float, y: Float): MarketSource? {
+        val frame = picking ?: return null
+        val credit = frame.platformCredit ?: return null
+        val (origin, direction) = frame.rayAt(x, y) ?: return null
+        if (direction[1] >= -.00001f) return null
         val distance = (CityScene.PLATFORM_TOP - origin[1]) / direction[1]
-        if (distance !in 0f..1f) return false
+        if (distance !in 0f..1f) return null
         val worldX = origin[0] + distance * direction[0]
         val worldZ = origin[2] + distance * direction[2]
-        return worldX in PlatformCredit.MIN_X..PlatformCredit.MAX_X && worldZ in PlatformCredit.MIN_Z..PlatformCredit.MAX_Z
+        return if (worldX in PlatformCredit.MIN_X..PlatformCredit.MAX_X && worldZ in PlatformCredit.MIN_Z..PlatformCredit.MAX_Z) {
+            PlatformCredit.providerAt(credit, worldX)
+        } else null
     }
 
     private fun screen() {
@@ -250,7 +266,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
 
     private data class PickingFrame(
         val viewProjection: FloatArray, val width: Int, val height: Int,
-        val targets: List<PickTarget>, val platformCreditVisible: Boolean,
+        val targets: List<PickTarget>, val platformCredit: MarketSource?,
     ) {
         fun rayAt(x: Float, y: Float): WorldRay? {
             val inverse = FloatArray(16)
@@ -418,7 +434,7 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
     }
 
     companion object {
-        private val precipitationConditions = setOf(SceneWeather.Rain, SceneWeather.Storm, SceneWeather.Snow)
+        private val rainConditions = setOf(SceneWeather.Rain, SceneWeather.Storm)
 
         private fun attribute(index: Int, size: Int, stride: Int, offset: Int) {
             glEnableVertexAttribArray(index)

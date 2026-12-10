@@ -53,6 +53,7 @@ data class CityBuilding(
     val poolCreatedAt: String? = null,
     val largeBuyAt: String? = null,
     val marketSource: MarketSource? = null,
+    val volume1h: Double? = null,
 )
 
 data class Candle(
@@ -89,20 +90,27 @@ data class CitySettings(
     val reduceMotion: Boolean = false,
 ) {
     val effectiveTheme: String
-        get() = if (theme == "neon" && !seekerUnlocked) "market" else theme
+        get() = WallpaperStyle.fromKey(theme).takeIf { it.isAvailable(seekerUnlocked) }?.key ?: WallpaperStyle.Market.key
 }
 
-internal enum class WallpaperStyle(val key: String, val title: String, val description: String) {
+internal enum class WallpaperStyle(
+    val key: String,
+    val title: String,
+    val description: String,
+    val requiresSeeker: Boolean = false,
+) {
     Market("market", "Market Pulse", "A skyline that follows market sentiment."),
     Harbor("harbor", "Golden Harbor", "Warm light across a coastal twilight."),
     Blueprint("blueprint", "Blueprint", "Cool contours and a luminous grid."),
     Night("night", "Midnight", "A dark skyline with softer highlights."),
-    Neon("neon", "Neon Night", "Electric violet for verified Seeker holders."),
-    Aurora("aurora", "Aurora Fjord", "A northern harbor lit by jade aurora and glacial ice."),
+    Neon("neon", "Neon Night", "Electric violet illuminates the city at night."),
     Porcelain("porcelain", "Porcelain Dawn", "A cobalt garden on glazed terraces beneath an ink-wash dawn."),
-    Eclipse("eclipse", "Eclipse Atlas", "An obsidian city on bronze terraces under an annular eclipse."),
-    Coast("coast", "Pacific Coast", "A harbor beside forested cliffs and coastal mist."),
-    Alpine("alpine", "Alpine Lake", "A lakeside city below layered peaks and mountain haze.");
+    Coast("coast", "Pacific Coast", "A harbor beside forested cliffs and coastal mist.", requiresSeeker = true),
+    Alpine("alpine", "Alpine Lake", "A lakeside city below layered peaks and mountain haze.", requiresSeeker = true),
+    Aurora("aurora", "Aurora Fjord", "A northern harbor lit by jade aurora and glacial ice.", requiresSeeker = true),
+    Eclipse("eclipse", "Eclipse Atlas", "An obsidian city on bronze terraces under an annular eclipse.", requiresSeeker = true);
+
+    fun isAvailable(seekerUnlocked: Boolean): Boolean = !requiresSeeker || seekerUnlocked
 
     companion object {
         fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: Market
@@ -183,6 +191,7 @@ private fun JSONObject.toBuilding(): CityBuilding? {
         poolCreatedAt = text("poolCreatedAt"),
         largeBuyAt = text("largeBuyAt"),
         marketSource = MarketSource.parse(text("source")),
+        volume1h = nonNegative("volume1h"),
     )
 }
 

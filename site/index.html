@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a1216">
+  <meta name="description" content="Pulse City turns live Solana liquidity pools into a 3D Android wallpaper. Read the market from your home screen and follow the pools that matter to you.">
+  <title>Pulse City — Live Solana wallpaper for Android</title>
+  <link rel="icon" href="media/icon.webp" type="image/webp">
+  <link rel="preload" href="media/manrope.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header content">
+    <a class="brand" href="#top" id="top">
+      <img src="media/icon.webp" alt="" width="39" height="39">
+      <span>Pulse City</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#experience">Experience</a>
+      <a href="#wallpapers">Wallpapers</a>
+      <a href="#demo">Demo</a>
+    </nav>
+    <a class="button button-outline header-download" href="media/pulse-city.apk" download>Get the APK</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-image" aria-hidden="true"></div>
+      <div class="hero-layout content">
+        <div class="hero-copy">
+          <p class="eyebrow">Live wallpaper for Android</p>
+          <h1 id="hero-title">The market is<br>a living city<span>.</span></h1>
+          <p class="intro">Solana pools become illuminated towers on your phone. Open a pool from the skyline, check its activity in Radar, and keep the market in view on your home screen.</p>
+          <div class="actions">
+            <a class="button button-primary" href="media/pulse-city.apk" download>Download for Android</a>
+            <a class="button button-outline" href="#demo"><span class="triangle" aria-hidden="true"></span>Watch the demo</a>
+          </div>
+          <p class="credit">Market data by <a href="https://www.coingecko.com/en/api/">CoinGecko API</a></p>
+        </div>
+        <figure class="hero-device" aria-label="Pulse City on an Android home screen">
+          <div class="device"><img src="media/home.webp" width="676" height="1500" alt="Android home screen with the Pulse City live skyline and Radar widget" fetchpriority="high"></div>
+          <figcaption>Live wallpaper and Radar widget on Android</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="experience content" id="experience" aria-labelledby="experience-title">
+      <div class="section-heading">
+        <h2 id="experience-title">Read the market<br>from your home screen.</h2>
+        <p>Trading volume gives each tower its height. Liquidity determines its footprint. The skyline moves as Solana activity changes.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature feature-widget">
+          <div class="feature-copy">
+            <h3>Radar widget</h3>
+            <p>See how many city pools are rising or falling, when the data was updated, and which pool leads in 24-hour volume. Tap the widget to open Radar or inspect its featured pool.</p>
+          </div>
+          <div class="widget-visual"><img src="media/widget.webp" width="1010" height="320" alt="Pulse City Radar widget showing market breadth, observation time, and the highest-volume pool" loading="lazy"></div>
+        </article>
+        <article class="feature feature-alpha">
+          <div class="feature-copy">
+            <h3>Alpha radar</h3>
+            <p>Review a short list of pools with notable activity. Each signal shows what moved and the liquidity behind it. Open the exact pool to see its chart, risk fields, and token address.</p>
+          </div>
+          <div class="alpha-visual"><img src="media/alpha.webp" width="676" height="1500" alt="Alpha radar with labelled market signals, swap counts, and pool liquidity" loading="lazy"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wallpapers" id="wallpapers" aria-labelledby="styles-title">
+      <div class="content">
+        <div class="section-heading">
+          <h2 id="styles-title">A skyline in<br>your local light.</h2>
+        <p>Choose a city or use your approximate location. Wallpaper Studio adapts daylight, the sky, and snow cover to the selected area.</p>
+        </div>
+        <div class="scene" id="scene">
+          <img id="scene-image" class="scene-image" src="media/coast.webp" width="1200" height="720" alt="Coastal forest and sea in the Pacific Coast wallpaper artwork" loading="lazy">
+          <div class="scene-copy" aria-live="polite">
+            <h3 id="scene-title">Pacific Coast</h3>
+            <p id="scene-detail">Forest-covered cliffs descend into a misty harbor.</p>
+          </div>
+          <div class="scene-controls" role="group" aria-label="Wallpaper artwork">
+            <button type="button" data-scene="coast" aria-pressed="true">Pacific Coast</button>
+            <button type="button" data-scene="alpine" aria-pressed="false">Alpine Lake</button>
+            <button type="button" data-scene="aurora" aria-pressed="false">Aurora Fjord</button>
+            <button type="button" data-scene="eclipse" aria-pressed="false">Eclipse Atlas</button>
+          </div>
+        </div>
+        <p class="collection-note">Anyone can preview the Seeker collection. Applying one of these four live wallpapers requires SKR or a Seeker Genesis Token in your connected wallet.</p>
+      </div>
+    </section>
+
+    <section id="demo" class="demo content" aria-labelledby="demo-title">
+      <div class="section-heading">
+        <h2 id="demo-title">See Pulse City in action.</h2>
+        <p>Apply a live wallpaper, pin Radar, and go from the launcher to an exact pool. Then build and sign a My District watchlist.</p>
+      </div>
+      <video controls playsinline preload="none" poster="media/demo-poster.webp" aria-label="Pulse City product demo">
+        <source src="media/pulse-city-demo.mp4" type="video/mp4">
+        <a href="media/pulse-city-demo.mp4">Open the demo video</a>
+      </video>
+      <div class="gallery" aria-label="Pulse City screens">
+        <a href="media/04-wallpaper-studio.webp" aria-label="Open the Wallpaper Studio image"><img src="media/04-wallpaper-studio.webp" width="780" height="1387" alt="Wallpaper Studio with a live Seeker style preview" loading="lazy"></a>
+        <a href="media/05-local-weather.webp" aria-label="Open the Local weather image"><img src="media/05-local-weather.webp" width="780" height="1387" alt="Weather and snow cover for the selected city" loading="lazy"></a>
+        <a href="media/06-my-district.webp" aria-label="Open the My District image"><img src="media/06-my-district.webp" width="780" height="1387" alt="A watchlist signed with a Solana wallet" loading="lazy"></a>
+      </div>
+    </section>
+
+    <section class="install content" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Put Pulse City on your phone.</h2>
+        <p>Open the APK on an Android 8.0+ device with OpenGL ES 3.0. In Pulse City, use <strong>Styles</strong> to apply the wallpaper or <strong>Add Radar widget</strong> in City to pin the widget.</p>
+      </div>
+      <a class="button button-primary" href="media/pulse-city.apk" download>Download signed APK</a>
+    </section>
+  </main>
+
+  <footer class="footer content">
+    <a class="brand" href="#top"><img src="media/icon.webp" alt="" width="32" height="32">Pulse City</a>
+    <div class="footer-links">
+      <a href="https://github.com/nrlartt/pulse-city">Source code</a>
+      <a href="https://www.coingecko.com/en/api/">CoinGecko API</a>
+      <a href="https://open-meteo.com/">Open-Meteo</a>
+    </div>
+  </footer>
+</body>
+</html>

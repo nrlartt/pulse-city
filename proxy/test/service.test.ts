@@ -12,7 +12,7 @@ const poolRow = {
   id: `solana_${pool}`,
   attributes: {
     address: pool, name: "Test / SOL", base_token_price_usd: "0.012",
-    price_change_percentage: { h24: "-4.2" }, volume_usd: { h24: "12500" },
+    price_change_percentage: { h24: "-4.2" }, volume_usd: { h1: "1550", h24: "12500" },
     reserve_in_usd: "8900", pool_created_at: now, transactions: { h1: { buys: 4, sells: 2 } },
   },
   relationships: {
@@ -108,6 +108,7 @@ test("catalog combines real upstream pages, removes duplicate pools and leaves c
   assert.deepEqual(pages, ["pools:1", "pools:2", "pools:3", "new_pools:1", "new_pools:2", "trending_pools:1"]);
   assert.equal(catalog.source, "geckoterminal");
   assert.equal(catalog.buildings.length, 119);
+  assert.equal(catalog.buildings[0].volume1h, 1550);
   assert.equal(new Set(catalog.buildings.map((building: { pool: string }) => building.pool)).size, 119);
   assert.deepEqual(await cached.json(), catalog);
   assert.equal(metadataCalls, 0);

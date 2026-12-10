@@ -8,14 +8,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -36,7 +35,6 @@ internal fun DistrictScreen(
     district: PulseDistrict,
     buildings: List<CityBuilding>,
     wallet: WalletUiState,
-    marketSource: MarketSource?,
     onToken: (String) -> Unit,
     onRemove: (String) -> Unit,
     onSign: () -> Unit,
@@ -60,6 +58,8 @@ internal fun DistrictScreen(
             SectionTitle("Watchlist")
             Tag("${district.tokens.size} ${if (district.tokens.size == 1) "TOKEN" else "TOKENS"}")
         }
+        val sources = buildings.mapNotNull(CityBuilding::marketSource).distinct()
+        if (sources.isNotEmpty()) Credit(source = sources.singleOrNull() ?: MarketSource.Mixed)
         if (district.tokens.isEmpty()) {
             PanelCard {
                 Text("Your block is empty.", color = Cloud, fontWeight = FontWeight.SemiBold)
@@ -78,7 +78,6 @@ internal fun DistrictScreen(
                 TextButton(onClick = { onRemove(token) }) { Text("Remove", color = Coral, fontSize = 12.sp) }
             }
         }
-        if (buildings.isNotEmpty()) Credit(source = marketSource)
     }
 }
 
@@ -137,6 +136,7 @@ internal fun SettingsScreen(
     onInterval: (Int) -> Unit,
     onReduceMotion: (Boolean) -> Unit,
     onChain: (String) -> Unit,
+    onConnectWallet: () -> Unit,
     onCheckSeeker: () -> Unit,
     onLink: (String) -> Unit,
 ) {
@@ -153,21 +153,13 @@ internal fun SettingsScreen(
                     Text("Reduce motion", color = Cloud, fontWeight = FontWeight.SemiBold)
                     Text("Still skyline with activity in the City list.", color = Muted, fontSize = 13.sp)
                 }
-                Switch(checked = settings.reduceMotion, onCheckedChange = onReduceMotion,
-                    modifier = Modifier.semantics { contentDescription = "Reduce motion" })
+                PulseSwitch("Reduce motion", settings.reduceMotion, onReduceMotion)
             }
         }
         PanelCard {
             SectionTitle("Seeker perks")
-            Text("Verified Seeker Genesis Token holders can use Neon Night.", color = Muted, fontSize = 13.sp)
-            val seekerMessage = when (wallet.seekerStatus) {
-                SeekerStatus.VERIFIED -> "Seeker Genesis Token verified on mainnet."
-                SeekerStatus.NOT_HELD -> "This wallet holds no verified Seeker Genesis Token."
-                SeekerStatus.UNAVAILABLE -> "Seeker verification is temporarily unavailable."
-                null -> if (wallet.address == null) "Connect a wallet to check for a Seeker Genesis Token." else "Checking for a Seeker Genesis Token…"
-            }
-            Text(seekerMessage, color = Muted, fontSize = 13.sp)
-            if (wallet.address != null && wallet.seekerStatus != null) TextButton(onCheckSeeker) { Text("Check again") }
+            SeekerPerksStatus(settings.seekerUnlocked, wallet)
+            SeekerCheckButton(wallet, onConnectWallet, onCheckSeeker)
         }
         PanelCard {
             SectionTitle("Data refresh")
@@ -188,6 +180,69 @@ internal fun SettingsScreen(
             Option("Mainnet", settings.chain == "solana:mainnet", { onChain("solana:mainnet") }, enabled = !wallet.busy)
             Text("The wallet network controls where memos are sent. The city follows Solana mainnet pools.", color = Muted, fontSize = 13.sp)
         }
+    }
+}
+
+@Composable
+internal fun SeekerPerksDialog(
+    unlocked: Boolean,
+    wallet: WalletUiState,
+    onConnect: () -> Unit,
+    onCheck: () -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Seeker collection") },
+        text = { SeekerPerksStatus(unlocked, wallet) },
+        dismissButton = { SeekerCheckButton(wallet, onConnect, onCheck) },
+        confirmButton = { TextButton(onClose) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun SeekerPerksStatus(unlocked: Boolean, wallet: WalletUiState) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("A Seeker Genesis Token or SKR held in your wallet unlocks the collection. Eligibility is checked on Solana mainnet.",
+            color = Muted, fontSize = 13.sp)
+        if (wallet.address != null) {
+            val access = wallet.seekerAccess
+            SeekerStatusRow("Seeker Genesis Token", access?.sgt, "Verified")
+            SeekerStatusRow("SKR", access?.skr, "Held")
+            if (unlocked) {
+                val message = if (access?.unlocked == true) "Collection unlocked" else "Using previous verification"
+                Text(message, color = Mint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekerStatusRow(name: String, status: SeekerStatus?, verifiedLabel: String) {
+    val label = when (status) {
+        SeekerStatus.VERIFIED -> verifiedLabel
+        SeekerStatus.NOT_HELD -> "Not held"
+        SeekerStatus.UNAVAILABLE -> "Unavailable"
+        null -> "Checking…"
+    }
+    val tint = when (status) {
+        SeekerStatus.VERIFIED -> Mint
+        SeekerStatus.UNAVAILABLE -> Amber
+        else -> Muted
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f), color = Cloud, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = tint, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun SeekerCheckButton(wallet: WalletUiState, onConnect: () -> Unit, onCheck: () -> Unit) {
+    if (wallet.address == null) {
+        TextButton(onConnect, enabled = !wallet.busy) { Text("Connect wallet") }
+    } else {
+        TextButton(onCheck, enabled = wallet.seekerAccess != null && !wallet.busy) { Text("Check again") }
     }
 }
 

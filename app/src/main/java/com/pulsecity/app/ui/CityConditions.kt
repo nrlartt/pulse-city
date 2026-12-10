@@ -73,6 +73,9 @@ internal fun CityConditions(
                     ConditionDataLine("${weather.condition.label}$temperature$cached", Cloud) {
                         WeatherCredit()
                     }
+                    weather.snowDepthCm?.takeIf { it > 0 }?.let { depth ->
+                        Text("Snow cover · $depth cm", color = Cloud, style = MaterialTheme.typography.bodySmall)
+                    }
                     val today = weather.solarDays.firstOrNull { it.date == localTime.toLocalDate() }
                     if (today != null) {
                         val rise = clockFormatter.format(today.sunrise.atZone(localTime.zone))

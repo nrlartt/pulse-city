@@ -29,7 +29,8 @@ class WeatherStore private constructor(private val context: Context) {
         val name = query.trim().take(80)
         if (name.length < 2) return@withContext emptyList()
         val encoded = URLEncoder.encode(name, Charsets.UTF_8.name())
-        requestJson("$GEOCODE?name=$encoded&count=8&language=en&format=json").body.toWeatherPlaces()
+        val language = weatherSearchLanguage(name, context.resources.configuration.locales[0])
+        requestJson("$GEOCODE?name=$encoded&count=8&language=$language&format=json").body.toWeatherPlaces()
     }
 
     suspend fun selectPlace(place: WeatherPlace) {
@@ -40,24 +41,19 @@ class WeatherStore private constructor(private val context: Context) {
     fun hasLocationPermission(): Boolean = ApproximateWeatherLocation.hasPermission(context)
 
     /** Called from an explicit foreground action. Wallpaper refreshes use the stored area. */
-    suspend fun useDeviceLocation(): Boolean {
+    internal suspend fun useDeviceLocation(): WeatherLocationStatus {
         val initialRevision = synchronized(lock) { revision }
-        val location = ApproximateWeatherLocation.read(context)
-        val approximate = location?.let { WeatherArea.create(it.latitude, it.longitude, "Near me") }
-        if (approximate == null) {
-            synchronized(lock) {
-                if (revision == initialRevision) {
-                    mutableState.value = state.value.copy(error = "Approximate location unavailable. Choose a city instead.")
-                }
-            }
-            return false
+        val approximate = when (val result = ApproximateWeatherLocation.read(context)) {
+            WeatherLocationResult.PermissionRequired -> return WeatherLocationStatus.PermissionRequired
+            WeatherLocationResult.LocationOff -> return WeatherLocationStatus.LocationOff
+            WeatherLocationResult.Unavailable -> return WeatherLocationStatus.Unavailable
+            is WeatherLocationResult.Found -> WeatherArea.create(result.location.latitude, result.location.longitude, "Near me")
         }
+        if (approximate == null) return WeatherLocationStatus.Unavailable
         synchronized(lock) {
-            if (revision != initialRevision) return false
-            setArea(approximate)
+            if (revision == initialRevision) setArea(approximate)
         }
-        refresh(force = true)
-        return true
+        return WeatherLocationStatus.Idle
     }
 
     fun clearLocation() = setArea(null)
@@ -152,6 +148,8 @@ class WeatherStore private constructor(private val context: Context) {
             condition, temp, preferences.getBoolean(DAYLIGHT, true), timestamp, zone,
             zone?.let(::readSolarDays).orEmpty(),
             weatherLatitude(preferences.getString(FORECAST_LATITUDE, null)?.toDoubleOrNull()),
+            preferences.getInt(SNOW_DEPTH_CM, -1).takeIf { it >= 0 },
+            preferences.getString(SNOWFALL_CM, null)?.toDoubleOrNull()?.let(::weatherSnowfallCm),
         ).takeIf(::isRecent)
     }
 
@@ -169,6 +167,8 @@ class WeatherStore private constructor(private val context: Context) {
         .putString(OBSERVED_AT, weather.updatedAt)
         .putString(TIME_ZONE, weather.zoneId?.id)
         .putString(FORECAST_LATITUDE, weather.latitude?.toString())
+        .putInt(SNOW_DEPTH_CM, weather.snowDepthCm ?: -1)
+        .putString(SNOWFALL_CM, weather.snowfallCm?.toString())
         .putStringSet(SOLAR_DAYS, weather.solarDays.mapTo(mutableSetOf()) {
             "${it.sunrise.epochSecond}/${it.sunset.epochSecond}"
         })
@@ -176,7 +176,7 @@ class WeatherStore private constructor(private val context: Context) {
 
     private fun readCurrent(selected: WeatherArea): LocalWeather {
         val coordinates = "latitude=${selected.latitude}&longitude=${selected.longitude}"
-        val observations = "current=temperature_2m,is_day,weather_code&daily=sunrise,sunset"
+        val observations = "current=temperature_2m,is_day,weather_code,snow_depth,snowfall&daily=sunrise,sunset"
         val timing = "timeformat=unixtime&timezone=auto&past_days=1&forecast_days=2"
         return requestJson("$FORECAST?$coordinates&$observations&$timing").body.toLocalWeather().takeIf(::isRecent)
             ?: throw IOException("Current weather observation expired")
@@ -201,6 +201,8 @@ class WeatherStore private constructor(private val context: Context) {
         private const val TIME_ZONE = "time_zone"
         private const val SOLAR_DAYS = "solar_days"
         private const val FORECAST_LATITUDE = "forecast_latitude"
+        private const val SNOW_DEPTH_CM = "snow_depth_cm"
+        private const val SNOWFALL_CM = "snowfall_cm"
         private const val MISSING_TEMPERATURE = Int.MIN_VALUE
         private const val FORCE_INTERVAL = 20_000L
         private const val RETRY_INTERVAL = 5 * 60_000L

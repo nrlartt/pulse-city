@@ -207,6 +207,7 @@ internal object CityShaders {
         uniform float uTime;
         uniform vec3 uPulseTint;
         uniform float uRoofGlow;
+        uniform float uSnowCover;
         uniform sampler2D uPlatformCredit;
         uniform float uPlatformCreditVisible;
         in vec3 vLocal;
@@ -233,7 +234,6 @@ internal object CityShaders {
             bool harbor = style == 1.0;
             bool blueprint = style == 2.0;
             bool neon = style == 4.0;
-            bool snow = weather == 6.0;
             bool aurora = style == 5.0;
             bool porcelain = style == 6.0;
             bool eclipse = style == 7.0;
@@ -351,9 +351,9 @@ internal object CityShaders {
                     if (neon) color += vec3(.102, .027, .172) * reflection;
                 }
             }
-            if (snow && n.y > .64 && vMaterial != 6.0 && vMaterial != 2.0 && vMaterial != 8.0) {
+            if (uSnowCover > 0.0 && n.y > .64 && vMaterial != 6.0 && vMaterial != 2.0 && vMaterial != 8.0) {
                 float pattern = hash(floor(vWorld.xz * 11.0));
-                float snowCover = smoothstep(.14, .85, pattern) * .18 + (vMaterial == 1.0 ? .52 : .32);
+                float snowCover = uSnowCover * (smoothstep(.14, .85, pattern) * .18 + (vMaterial == 1.0 ? .66 : .56));
                 vec3 frost = mix(vec3(.34, .48, .64), vec3(.72, .84, .91), daylight);
                 color = mix(color, frost * (.77 + .24 * direct), snowCover);
             }
@@ -456,6 +456,7 @@ internal object CityShaders {
         precision highp float;
         uniform float uTime;
         uniform float uAspect;
+        uniform float uFallingSnow;
         uniform vec4 uAtmosphere;
         in vec2 vUv;
         out vec4 frag;
@@ -483,7 +484,7 @@ internal object CityShaders {
         }
         void main() {
             vec2 uv = vec2(vUv.x * uAspect, vUv.y);
-            if (uAtmosphere.y == 6.0) {
+            if (uFallingSnow > .5) {
                 float flakes = snowLayer(uv, 28.0, .078, 1.0) * .48;
                 flakes += snowLayer(uv + .38, 17.0, .113, 8.0) * .53;
                 frag = vec4(.79, .89, 1.0, min(.68, flakes));

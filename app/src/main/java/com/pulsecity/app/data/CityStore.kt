@@ -288,19 +288,24 @@ class CityStore private constructor(private val context: Context) {
     ) {
         val changedInterval = synchronized(preferences) {
             val previous = settings.value
+            val nextChain = chain.takeIf { it == "solana:devnet" || it == "solana:mainnet" } ?: previous.chain
+            val chainChanged = nextChain != previous.chain
+            val seekerUnlocked = previous.seekerUnlocked && !chainChanged
+            val style = WallpaperStyle.fromKey(theme)
             val next = previous.copy(
-                theme = theme.takeIf { key -> WallpaperStyle.entries.any { it.key == key } && (key != "neon" || previous.seekerUnlocked) }
-                    ?: previous.theme,
+                theme = theme.takeIf { style.key == it && style.isAvailable(seekerUnlocked) } ?: previous.theme,
                 refreshMinutes = refreshMinutes.takeIf { it in REFRESH_INTERVALS } ?: previous.refreshMinutes,
-                chain = chain.takeIf { it == "solana:devnet" || it == "solana:mainnet" } ?: previous.chain,
+                chain = nextChain,
+                seekerUnlocked = seekerUnlocked,
             )
             if (previous == next) return
             preferences.edit().putString("theme", next.theme).putInt("refresh", next.refreshMinutes)
                 .putString("chain", next.chain).apply()
-            mutableSettings.value = next
-            if (next.chain != previous.chain && district.value.signature != null) {
-                saveDistrict(district.value.copy(signedBy = null, signature = null))
+            if (chainChanged) {
+                clearSeeker()
+                if (district.value.signature != null) saveDistrict(district.value.copy(signedBy = null, signature = null))
             }
+            mutableSettings.value = next
             previous.refreshMinutes != next.refreshMinutes
         }
         if (changedInterval) scheduleRefresh(updateExisting = true)
@@ -319,22 +324,27 @@ class CityStore private constructor(private val context: Context) {
         mutableSettings.value = current.copy(reduceMotion = enabled)
     }
 
-    suspend fun verifySeeker(walletAddress: String): SeekerStatus {
-        if (!solanaAddress.matches(walletAddress)) return SeekerStatus.UNAVAILABLE
+    suspend fun verifySeeker(walletAddress: String, chain: String = settings.value.chain): SeekerAccess {
+        val unavailable = SeekerAccess(SeekerStatus.UNAVAILABLE, SeekerStatus.UNAVAILABLE)
         val check = synchronized(preferences) {
-            if (preferences.getString("seekerWallet", null) != walletAddress) setSeekerWallet(null)
+            if (chain != settings.value.chain) return unavailable
+            if (!solanaAddress.matches(walletAddress)) {
+                clearSeeker()
+                return unavailable
+            }
+            if (preferences.getString("seekerWallet", null) != walletAddress) setSeekerProof(null)
             ++seekerCheck
         }
-        val result = try {
-            if (SeekerVerifier.ownsSgt(walletAddress)) SeekerStatus.VERIFIED else SeekerStatus.NOT_HELD
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (_: Exception) {
-            SeekerStatus.UNAVAILABLE
-        }
+        val result = SeekerVerifier.verify(walletAddress)
         synchronized(preferences) {
-            if (check == seekerCheck && result != SeekerStatus.UNAVAILABLE) {
-                setSeekerWallet(walletAddress.takeIf { result == SeekerStatus.VERIFIED })
+            if (check == seekerCheck) {
+                val sameWallet = preferences.getString("seekerWallet", null) == walletAddress
+                val proof = result.retainingCachedProof(
+                    // Older versions only persisted Genesis Token access.
+                    sgtWasVerified = sameWallet && preferences.getBoolean("seekerSgt", true),
+                    skrWasVerified = sameWallet && preferences.getBoolean("seekerSkr", false),
+                )
+                setSeekerProof(walletAddress.takeIf { proof.unlocked }, proof)
             }
         }
         return result
@@ -342,7 +352,7 @@ class CityStore private constructor(private val context: Context) {
 
     fun clearSeeker() = synchronized(preferences) {
         seekerCheck++
-        setSeekerWallet(null)
+        setSeekerProof(null)
     }
 
     private fun endpoint(path: String): String {
@@ -380,14 +390,23 @@ class CityStore private constructor(private val context: Context) {
         theme = WallpaperStyle.fromKey(preferences.getString("theme", null)).key,
         refreshMinutes = preferences.getInt("refresh", 5).takeIf { it in REFRESH_INTERVALS } ?: 5,
         chain = preferences.getString("chain", null)?.takeIf { it == "solana:mainnet" } ?: "solana:devnet",
-        seekerUnlocked = preferences.getString("seekerWallet", null) != null,
+        seekerUnlocked = preferences.getString("seekerWallet", null)?.let(solanaAddress::matches) == true,
         localWeatherEnabled = preferences.getBoolean("localWeather", false),
         reduceMotion = preferences.getBoolean("reduceMotion", false),
     )
 
-    private fun setSeekerWallet(wallet: String?) {
-        preferences.edit().putString("seekerWallet", wallet).apply()
-        mutableSettings.value = settings.value.copy(seekerUnlocked = wallet != null)
+    private fun setSeekerProof(wallet: String?, proof: SeekerAccess? = null) {
+        val editor = preferences.edit()
+        val cached = proof?.takeIf { wallet != null && it.unlocked }
+        if (cached != null) {
+            editor.putString("seekerWallet", wallet)
+                .putBoolean("seekerSgt", cached.sgt == SeekerStatus.VERIFIED)
+                .putBoolean("seekerSkr", cached.skr == SeekerStatus.VERIFIED)
+        } else {
+            editor.remove("seekerWallet").remove("seekerSgt").remove("seekerSkr")
+        }
+        editor.apply()
+        mutableSettings.value = settings.value.copy(seekerUnlocked = cached != null)
     }
 
     private fun readDistrict(): PulseDistrict {
@@ -406,7 +425,13 @@ class CityStore private constructor(private val context: Context) {
     }
 
     private fun updateDistrictBuildings(buildings: List<CityBuilding>) {
-        val candidates = (buildings + snapshot.value?.buildings.orEmpty()).distinctBy(CityBuilding::token)
+        val city = snapshot.value
+        val cityBuildings = city?.buildings.orEmpty().map { building ->
+            if (building.marketSource == null && city?.marketSource != null) {
+                building.copy(marketSource = city.marketSource)
+            } else building
+        }
+        val candidates = (buildings + cityBuildings).distinctBy(CityBuilding::token)
         mutableDistrictBuildings.value = district.value.tokens.mapNotNull { token ->
             candidates.firstOrNull { it.token == token }
         }

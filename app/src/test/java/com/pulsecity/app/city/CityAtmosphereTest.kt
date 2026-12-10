@@ -6,6 +6,7 @@ import com.pulsecity.app.data.LocalWeather
 import com.pulsecity.app.data.WallpaperStyle
 import com.pulsecity.app.data.WeatherCondition
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +34,24 @@ class CityAtmosphereTest {
         ))
         assertEquals(SceneTheme.Blueprint, actual.theme)
         assertEquals(SceneWeather.Snow, actual.weather)
+        assertTrue(actual.fallingSnow)
+        assertEquals(0f, actual.snowCover)
+    }
+
+    @Test fun snowCoverAndFallingSnowFollowIndependentLocalMeasurements() {
+        val clear = LocalWeather(WeatherCondition.CLEAR, -10, true, "", snowDepthCm = 15, snowfallCm = 0.0)
+        val covered = CityAtmosphere.from(SceneInput(weather = clear))
+        assertEquals(SceneWeather.Clear, covered.weather)
+        assertTrue(covered.snowCover > .75f)
+        assertFalse(covered.fallingSnow)
+
+        val cold = CityAtmosphere.from(SceneInput(weather = clear.copy(snowDepthCm = null)))
+        assertEquals(0f, cold.snowCover)
+        assertFalse(cold.fallingSnow)
+
+        val flurries = CityAtmosphere.from(SceneInput(weather = clear.copy(snowfallCm = .02)))
+        assertEquals(SceneWeather.Clear, flurries.weather)
+        assertTrue(flurries.fallingSnow)
     }
 
     @Test fun illustratedStylesRetainTheirBackdropsWhenLocalWeatherChanges() {

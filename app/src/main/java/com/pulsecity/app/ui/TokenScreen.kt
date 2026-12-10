@@ -1,7 +1,12 @@
 package com.pulsecity.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,16 +19,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as PathStroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,8 +138,8 @@ internal fun TokenScreen(
             }
             PanelCard {
                 SectionTitle("On-chain details")
-                RiskLine("Token mint", shortAddress(building.token), Muted)
-                RiskLine("Pool address", shortAddress(building.pool), Muted)
+                CopyAddressRow("Token mint", building.token)
+                CopyAddressRow("Pool address", building.pool)
                 TextButton(onClick = { runCatching { links.openUri(poolUrl(building.pool)) } },
                     contentPadding = PaddingValues(0.dp)) { Text("View on GeckoTerminal ↗", color = Cloud) }
                 HorizontalDivider(color = Stroke)
@@ -142,6 +153,44 @@ internal fun TokenScreen(
                 Text(error.orEmpty(), color = Amber, fontSize = 13.sp)
                 SecondaryButton("Retry", { attempt++ })
             }
+        }
+    }
+}
+
+@Composable
+private fun CopyAddressRow(label: String, address: String) {
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(Ink)
+            .clickable(role = Role.Button, onClickLabel = "Copy ${label.lowercase()}") {
+                val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@clickable
+                clipboard.setPrimaryClip(ClipData.newPlainText(label, address))
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+                }
+            }.padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, color = Muted, fontSize = 12.sp)
+            Text(shortAddress(address), color = Cloud, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(16.dp)) {
+                val unit = size.width / 16f
+                val back = Path().apply {
+                    moveTo(5f * unit, 2f * unit)
+                    lineTo(12.5f * unit, 2f * unit)
+                    quadraticTo(14f * unit, 2f * unit, 14f * unit, 3.5f * unit)
+                    lineTo(14f * unit, 11f * unit)
+                }
+                val stroke = PathStroke(1.4.dp.toPx(), cap = StrokeCap.Round)
+                drawPath(back, Mint, style = stroke)
+                drawRoundRect(Mint, Offset(2f * unit, 5f * unit), Size(9f * unit, 9f * unit),
+                    CornerRadius(1.5f * unit), style = stroke)
+            }
+            Text("Copy", color = Mint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
