@@ -2,7 +2,7 @@
 
 Pulse City turns live Solana liquidity pools into an interactive 3D Android wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
 
-[Download the signed Android APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.3/pulse-city-v1.2.3.apk) · [Release notes and checksums](https://github.com/nrlartt/pulse-city/releases/tag/v1.2.3) · [Live city API](https://pulse-city-production.up.railway.app/city)
+[Product site and demo](https://pulse-city-web-production.up.railway.app) · [Download the signed Android APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.3/pulse-city-v1.2.3.apk) · [Release notes and checksums](https://github.com/nrlartt/pulse-city/releases/tag/v1.2.3) · [Live city API](https://pulse-city-production.up.railway.app/city)
 
 ## Features
 
