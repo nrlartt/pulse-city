@@ -44,34 +44,22 @@ internal class CityActivityOverlay(private val density: Float, private val wallp
         val roofGlow: Float get() = if (target.roofLightY == null) 0f else ease(.05f, .80f, phase) - ease(1.9f, 3.2f, phase)
     }
 
-    fun update(snapshot: CitySnapshot?, picks: List<PickTarget>, reduced: Boolean, elapsed: Float) {
-        val eligible = if (reduced) null else snapshot
+    fun update(snapshot: CitySnapshot?, picks: List<PickTarget>, signals: List<BuildingSignal>, elapsed: Float) {
         val targets = picks.associateBy(PickTarget::pool)
-        val watchedPools = picks.filter { it.roofLightY != null }.mapTo(HashSet(), PickTarget::pool)
-        val signals = eligible?.let { source ->
-            val watchedSnapshot = source.copy(buildings = source.buildings.filter { it.pool in watchedPools })
-            val district = BuildingActivity.select(watchedSnapshot, limit = watchedPools.size)
-            val districtPools = district.mapTo(HashSet(), BuildingSignal::pool)
-            val market = BuildingActivity.select(source).filterNot { it.pool in districtPools }
-            val ordered = buildList {
-                for (index in 0 until maxOf(district.size, market.size)) {
-                    district.getOrNull(index)?.let(::add)
-                    market.getOrNull(index)?.let(::add)
-                }
-            }
-            ordered.mapNotNull { signal ->
+        val located = snapshot?.let { source ->
+            signals.mapNotNull { signal ->
                 targets[signal.pool]?.let { LocatedSignal(signal, it, BuildingActivity.expiresAt(source, signal)) }
             }
         }.orEmpty()
-        if (eligible?.updatedAt != observedAt || signals.map { it.signal } != positions.map { it.signal }) {
-            observedAt = eligible?.updatedAt
+        if (snapshot?.updatedAt != observedAt || located.map { it.signal } != positions.map { it.signal }) {
+            observedAt = snapshot?.updatedAt
             playbackStart = elapsed
-            val active = signals.mapTo(HashSet()) { it.signal }
+            val active = located.mapTo(HashSet()) { it.signal }
             textures.keys.filterNot(active::contains).forEach { signal ->
                 textures.remove(signal)?.let { glDeleteTextures(1, intArrayOf(it.id), 0) }
             }
         }
-        positions = signals
+        positions = located
         currentHit = null
         roofHit = null
     }

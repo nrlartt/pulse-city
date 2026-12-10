@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.work.Constraints
@@ -89,7 +90,7 @@ class PulseWidgetProvider : AppWidgetProvider() {
 
         private fun views(context: Context, snapshot: CitySnapshot?): RemoteViews {
             val pools = snapshot?.buildings.orEmpty()
-            val changes = pools.mapNotNull(CityBuilding::priceChange24h)
+            val observedPools = pools.filter { it.priceChange24h?.isFinite() == true }
             val leadingPool = pools.asSequence()
                 .filter { (it.volume24h ?: 0.0) > 0.0 && solanaAddress.matches(it.token) && solanaAddress.matches(it.pool) }
                 .minWithOrNull(volumeComparator)
@@ -102,24 +103,19 @@ class PulseWidgetProvider : AppWidgetProvider() {
                     .appendPath(pool.token).appendQueryParameter("pool", pool.pool).build()
                 activity(context, requestCode = 2, Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).openAppTask())
             } ?: radar
-            val source = snapshot?.marketSource ?: MarketSource.CoinGecko
-            val creditLabel = when (source) {
-                MarketSource.CoinGecko -> R.string.pulse_widget_credit_coin
-                MarketSource.GeckoTerminal -> R.string.pulse_widget_credit_gt
-                MarketSource.Mixed -> R.string.pulse_widget_credit_mixed
-            }
-            val credit = activity(context, requestCode = 3, Intent(Intent.ACTION_VIEW, Uri.parse(source.url)))
+            val source = creditSource(snapshot?.marketSource, observedPools, leadingPool)
             return RemoteViews(context.packageName, R.layout.pulse_widget).apply {
                 setOnClickPendingIntent(R.id.pulse_widget_radar, radar)
                 setOnClickPendingIntent(R.id.pulse_widget_pool, token)
-                setOnClickPendingIntent(R.id.pulse_widget_credit, credit)
-                setTextViewText(R.id.pulse_widget_credit, context.getString(creditLabel))
-                setTextViewText(R.id.pulse_widget_time, snapshot?.let { observedAt(it.updatedAt) }.orEmpty())
-                val rising = changes.count { it > 0.0 }
-                val falling = changes.count { it < 0.0 }
+                setCredits(context, source)
+                val time = snapshot?.let { observedAt(it.updatedAt) }.orEmpty()
+                setTextViewText(R.id.pulse_widget_time, time)
+                setViewVisibility(R.id.pulse_widget_footer, if (source != null || time.isNotEmpty()) View.VISIBLE else View.GONE)
+                val rising = observedPools.count { (it.priceChange24h ?: 0.0) > 0.0 }
+                val falling = observedPools.count { (it.priceChange24h ?: 0.0) < 0.0 }
                 setTextViewText(R.id.pulse_widget_breadth, context.getString(R.string.pulse_widget_breadth, rising, falling))
                 setContentDescription(R.id.pulse_widget_breadth, context.getString(R.string.pulse_widget_breadth_description, rising, falling))
-                setViewVisibility(R.id.pulse_widget_breadth, if (changes.isEmpty()) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.pulse_widget_breadth, if (observedPools.isEmpty()) View.GONE else View.VISIBLE)
 
                 val poolDetails = if (leadingPool == null) View.GONE else View.VISIBLE
                 setViewVisibility(R.id.pulse_widget_pool_label, poolDetails)
@@ -136,6 +132,33 @@ class PulseWidgetProvider : AppWidgetProvider() {
                     setTextColor(R.id.pulse_widget_change, marketColor(change))
                 }
             }
+        }
+
+        internal fun creditSource(
+            snapshotSource: MarketSource?, observedPools: List<CityBuilding>, leadingPool: CityBuilding?,
+        ): MarketSource? = MarketSource.combine(buildList {
+            addAll(observedPools.map { it.marketSource ?: snapshotSource })
+            if (leadingPool != null) add(leadingPool.marketSource ?: snapshotSource)
+        })
+
+        private fun RemoteViews.setCredits(context: Context, source: MarketSource?) {
+            val mixed = source == MarketSource.Mixed
+            setViewVisibility(R.id.pulse_widget_credit_separator, if (mixed) View.VISIBLE else View.GONE)
+            setCredit(context, R.id.pulse_widget_credit_coin, MarketSource.CoinGecko, source, requestCode = 3,
+                if (mixed) R.string.pulse_widget_credit_coin_short else R.string.pulse_widget_credit_coin)
+            setCredit(context, R.id.pulse_widget_credit_gt, MarketSource.GeckoTerminal, source, requestCode = 4,
+                if (mixed) R.string.pulse_widget_credit_gt_short else R.string.pulse_widget_credit_gt)
+        }
+
+        private fun RemoteViews.setCredit(
+            context: Context, view: Int, provider: MarketSource, source: MarketSource?, requestCode: Int, label: Int,
+        ) {
+            val visible = source == provider || source == MarketSource.Mixed
+            setViewVisibility(view, if (visible) View.VISIBLE else View.GONE)
+            if (!visible) return
+            setTextViewText(view, context.getString(label))
+            setTextViewTextSize(view, TypedValue.COMPLEX_UNIT_SP, if (source == MarketSource.Mixed) 10f else 11f)
+            setOnClickPendingIntent(view, activity(context, requestCode, Intent(Intent.ACTION_VIEW, Uri.parse(provider.url))))
         }
 
         private fun observedAt(updatedAt: String): String = runCatching {

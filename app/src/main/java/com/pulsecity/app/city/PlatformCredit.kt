@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import android.util.Log
-import com.pulsecity.app.data.CitySnapshot
 import com.pulsecity.app.data.MarketSource
 import java.io.IOException
 
@@ -26,19 +25,6 @@ internal object PlatformCredit {
     private const val HEIGHT = 160
     private const val LOGO_REGION = 150f
     const val LOGO_U_END = LOGO_REGION / WIDTH
-
-    fun source(snapshot: CitySnapshot): MarketSource? {
-        val coinGeckoSky = when (snapshot.sky.source) {
-            "fear-greed" -> snapshot.sky.fearGreed?.let { it in 0..100 } == true
-            "market-change" -> snapshot.sky.marketChange24h?.isFinite() == true
-            else -> false
-        }
-        return when (snapshot.marketSource) {
-            MarketSource.Mixed, MarketSource.CoinGecko -> snapshot.marketSource
-            MarketSource.GeckoTerminal -> if (coinGeckoSky) MarketSource.Mixed else MarketSource.GeckoTerminal
-            null -> MarketSource.CoinGecko.takeIf { coinGeckoSky }
-        }
-    }
 
     fun providerAt(source: MarketSource, x: Float): MarketSource = when {
         source != MarketSource.Mixed -> source
@@ -56,7 +42,7 @@ internal object PlatformCredit {
             if (source != MarketSource.GeckoTerminal) {
                 val centerY = HEIGHT * (if (mixed) .25f else .5f)
                 symbol?.let { drawSymbol(canvas, it, centerY, if (mixed) 59f else 92f) }
-                drawLine(canvas, "CoinGecko", centerY, mixed)
+                drawLine(canvas, "CoinGecko API", centerY, mixed)
             }
             if (source != MarketSource.CoinGecko) {
                 drawLine(canvas, "GeckoTerminal", HEIGHT * (if (mixed) .75f else .5f), mixed)

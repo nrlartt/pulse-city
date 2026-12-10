@@ -16,6 +16,11 @@ enum class MarketSource(val credit: String, val url: String) {
     Mixed("CoinGecko API · GeckoTerminal", "https://www.coingecko.com/en/api/");
 
     companion object {
+        internal fun combine(sources: Iterable<MarketSource?>): MarketSource? {
+            val known = sources.filterNotNull().distinct()
+            return if (known.size > 1) Mixed else known.singleOrNull()
+        }
+
         internal fun parse(value: String?) = when (value) {
             "coingecko" -> CoinGecko
             "geckoterminal" -> GeckoTerminal
@@ -54,6 +59,8 @@ data class CityBuilding(
     val largeBuyAt: String? = null,
     val marketSource: MarketSource? = null,
     val volume1h: Double? = null,
+    val riskSource: MarketSource? = null,
+    val largeBuySource: MarketSource? = null,
 )
 
 data class Candle(
@@ -127,6 +134,7 @@ internal val solanaAddress = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
 
 internal fun JSONObject.toCitySnapshot(): CitySnapshot {
     val sky = optJSONObject("sky") ?: JSONObject()
+    val provider = MarketSource.parse(text("source"))
     return CitySnapshot(
         updatedAt = getString("updatedAt"),
         sky = CitySky(
@@ -136,8 +144,8 @@ internal fun JSONObject.toCitySnapshot(): CitySnapshot {
             source = sky.text("source") ?: "unavailable",
             marketChange24h = sky.number("marketChange24h"),
         ),
-        buildings = getJSONArray("buildings").toBuildings(40),
-        marketSource = MarketSource.parse(text("source")),
+        buildings = getJSONArray("buildings").toBuildings(40, provider),
+        marketSource = provider,
     )
 }
 
@@ -162,14 +170,19 @@ internal fun JSONObject.toTokenDetail(): TokenDetail {
     )
 }
 
-internal fun JSONArray.toBuildings(limit: Int): List<CityBuilding> =
-    (0 until minOf(length(), limit)).mapNotNull { optJSONObject(it)?.toBuilding() }
+internal fun JSONArray.toBuildings(limit: Int, provider: MarketSource? = null): List<CityBuilding> =
+    (0 until minOf(length(), limit)).mapNotNull { optJSONObject(it)?.toBuilding(provider) }
         .distinctBy(CityBuilding::id)
 
-private fun JSONObject.toBuilding(): CityBuilding? {
+private fun JSONObject.toBuilding(provider: MarketSource? = null): CityBuilding? {
     val pool = text("pool")?.takeIf(solanaAddress::matches) ?: return null
     val token = text("token")?.takeIf(solanaAddress::matches) ?: return null
     val symbol = text("symbol")?.take(24) ?: token.take(6)
+    val poolSource = MarketSource.parse(text("source"))?.takeUnless { it == MarketSource.Mixed }
+        ?: provider?.takeUnless { it == MarketSource.Mixed }
+        ?: return null
+    val riskSource = MarketSource.parse(text("riskSource"))?.takeUnless { it == MarketSource.Mixed }
+    val largeBuySource = MarketSource.parse(text("largeBuySource"))?.takeUnless { it == MarketSource.Mixed }
     return CityBuilding(
         id = text("id") ?: pool,
         pool = pool,
@@ -181,17 +194,19 @@ private fun JSONObject.toBuilding(): CityBuilding? {
         priceChange24h = number("priceChange24h"),
         buys1h = integer("buys1h"),
         sells1h = integer("sells1h"),
-        gtScore = nonNegative("gtScore")?.takeIf { it <= 100.0 },
-        mintAuthority = opt("mintAuthority") as? Boolean,
-        freezeAuthority = opt("freezeAuthority") as? Boolean,
+        gtScore = riskSource?.let { nonNegative("gtScore")?.takeIf { score -> score <= 100.0 } },
+        mintAuthority = riskSource?.let { opt("mintAuthority") as? Boolean },
+        freezeAuthority = riskSource?.let { opt("freezeAuthority") as? Boolean },
         isNew = optBoolean("isNew"),
         ageHours = nonNegative("ageHours"),
         priceUsd = nonNegative("priceUsd"),
-        largeBuyUsd = nonNegative("largeBuyUsd"),
+        largeBuyUsd = largeBuySource?.let { nonNegative("largeBuyUsd") },
         poolCreatedAt = text("poolCreatedAt"),
-        largeBuyAt = text("largeBuyAt"),
-        marketSource = MarketSource.parse(text("source")),
+        largeBuyAt = largeBuySource?.let { text("largeBuyAt") },
+        marketSource = poolSource,
         volume1h = nonNegative("volume1h"),
+        riskSource = riskSource,
+        largeBuySource = largeBuySource,
     )
 }
 

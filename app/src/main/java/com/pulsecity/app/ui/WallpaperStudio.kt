@@ -96,6 +96,8 @@ internal fun WallpaperStudio(
     }
     val weather = conditions.weather.takeIf { settings.localWeatherEnabled }
     val cityZone = conditions.zoneId.takeIf { settings.localWeatherEnabled }
+    val watched = remember(district.tokens) { district.tokens.toSet() }
+    val sceneCredit = rememberSceneCredit(snapshot, watched, districtBuildings, settings.reduceMotion)
     var pickingCity by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -127,10 +129,10 @@ internal fun WallpaperStudio(
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(style.title, color = Cloud, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
                     Text(style.description, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-                    if (snapshot != null || weather != null) {
+                    if (sceneCredit != null || weather != null) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (snapshot != null) Credit(Modifier.weight(1f), source = snapshot.marketSource)
+                            if (sceneCredit != null) Credit(Modifier.weight(1f), source = sceneCredit)
                             if (weather != null) WeatherCredit()
                         }
                     }

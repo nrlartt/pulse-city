@@ -40,7 +40,12 @@ internal data class PoolBrief(
     val chartProvider: MarketSource?,
     val marketSource: MarketSource?,
     val observedAt: String?,
-)
+) {
+    val displayedChartProvider: MarketSource?
+        get() = chartProvider?.takeIf { it != MarketSource.Mixed && candles.size >= 2 }
+    val displayedScoreProvider: MarketSource?
+        get() = building.riskSource?.takeIf { it != MarketSource.Mixed && building.gtScore != null }
+}
 
 internal fun poolUrl(pool: String): String = Uri.Builder().scheme("https").authority("www.geckoterminal.com")
     .appendPath("solana").appendPath("pools").appendPath(pool).build().toString()
@@ -60,7 +65,7 @@ internal object PoolShare {
                 }
                 FileProvider.getUriForFile(host, "${host.packageName}.pool.share", file)
             }
-            host.startActivity(chooser(host, stream, brief.building))
+            host.startActivity(chooser(host, stream, brief))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -68,11 +73,17 @@ internal object PoolShare {
         }
     }
 
-    private fun chooser(host: Activity, uri: Uri, building: CityBuilding): Intent {
+    private fun chooser(host: Activity, uri: Uri, brief: PoolBrief): Intent {
+        val building = brief.building
+        val providers = listOfNotNull(brief.marketSource, brief.displayedChartProvider, brief.displayedScoreProvider).distinct()
+        val caption = buildString {
+            append("${building.symbol} on Solana · ${poolUrl(building.pool)}")
+            providers.forEach { append("\n${it.credit} · ${it.url}") }
+        }
         val content = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "${building.symbol} on Solana · ${poolUrl(building.pool)}")
+            putExtra(Intent.EXTRA_TEXT, caption)
             clipData = ClipData.newUri(host.contentResolver, "Pulse City pool card", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -113,7 +124,7 @@ internal object PoolShare {
         text("PULSE CITY", 64f, 94f, 32f, accent, bold)
         text("SOLANA POOL  /  MARKET BRIEF", 64f, 151f, 24f, muted, Typeface.MONOSPACE)
         val token = brief.building
-        val market = brief.marketSource ?: MarketSource.Mixed
+        val market = brief.marketSource
         text(token.symbol, 59f, 253f, 91f, color, bold)
         text(token.name, 64f, 307f, 34f, muted)
         text(dollars(token.priceUsd), 61f, 415f, 62f, color, bold, 650f)
@@ -121,8 +132,9 @@ internal object PoolShare {
 
         paint.color = 0xff14243a.toInt()
         canvas.drawRoundRect(RectF(64f, 460f, 1016f, 695f), 27f, 27f, paint)
-        val chart = brief.candles.takeLast(24).map(Candle::close)
-        if (chart.size >= 2) {
+        val chartProvider = brief.displayedChartProvider
+        if (chartProvider != null) {
+            val chart = brief.candles.takeLast(24).map(Candle::close)
             val low = chart.min()
             val range = max(chart.max() - low, max(chart.max(), .000000001) * .001)
             val path = Path()
@@ -142,23 +154,27 @@ internal object PoolShare {
             paint.strokeCap = Paint.Cap.ROUND
             canvas.drawPath(path, paint)
             text(if (brief.chartSource == "coin") "COIN PRICE HISTORY · USD" else "POOL HOURLY CLOSES · USD", 91f, 671f, 23f, muted, Typeface.MONOSPACE)
-            if (brief.chartProvider != market) {
-                val label = brief.chartProvider?.credit ?: "Chart provider unavailable"
-                text(label, 637f, 671f, 23f, muted, maxWidth = 354f)
+            if (chartProvider != market) {
+                text(chartProvider.credit, 637f, 671f, 23f, muted, maxWidth = 354f)
             }
         } else {
             text("Price history unavailable", 91f, 592f, 29f, muted)
         }
 
+        val scoreProvider = brief.displayedScoreProvider
+        val score = token.gtScore?.takeIf { scoreProvider != null }
         listOf("24H VOLUME" to dollars(token.volume24h, true), "LIQUIDITY" to dollars(token.liquidityUsd, true),
-            "GT SCORE" to (token.gtScore?.let { "${it.toInt()} / 100" } ?: "—")).forEachIndexed { index, item ->
+            "GT SCORE" to (score?.let { "${it.toInt()} / 100" } ?: "—")).forEachIndexed { index, item ->
             val x = 64f + index * 322f
             text(item.first, x, 763f, 23f, muted, Typeface.MONOSPACE)
             text(item.second, x, 820f, 43f, color, bold, 293f)
         }
+        if (scoreProvider != null && scoreProvider != market) {
+            text(scoreProvider.credit, 708f, 856f, 21f, muted, maxWidth = 308f)
+        }
         val time = brief.observedAt?.let { runCatching { utc.format(Instant.parse(it)) }.getOrNull() }
         time?.let { text("Snapshot $it", 64f, 902f, 25f, muted) }
-        text(market.credit, 64f, 960f, 29f, accent, bold)
+        market?.let { text(it.credit, 64f, 960f, 29f, accent, bold) }
         return bitmap
     }
 

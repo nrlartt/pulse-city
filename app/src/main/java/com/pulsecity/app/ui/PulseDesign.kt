@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
@@ -244,19 +245,23 @@ internal fun SectionTitle(text: String) {
 }
 
 @Composable
-internal fun Credit(modifier: Modifier = Modifier, source: MarketSource? = null) {
+internal fun Credit(modifier: Modifier = Modifier, source: MarketSource?) {
+    if (source == null) return
     val links = LocalUriHandler.current
-    val provider = source ?: MarketSource.CoinGecko
-    if (provider == MarketSource.Mixed) {
-        Text(buildAnnotatedString {
-            withLink(LinkAnnotation.Url(MarketSource.CoinGecko.url)) { append("CoinGecko API") }
-            append(" · ")
-            withLink(LinkAnnotation.Url(MarketSource.GeckoTerminal.url)) { append("GeckoTerminal") }
-        }, modifier, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-    } else {
-        Text(provider.credit, modifier.clickable { runCatching { links.openUri(provider.url) } }, color = Muted,
-            fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    val openLink = LinkInteractionListener { link ->
+        if (link is LinkAnnotation.Url) runCatching { links.openUri(link.url) }
     }
+    val credit = buildAnnotatedString {
+        if (source == MarketSource.Mixed) {
+            append("Powered by ")
+            withLink(LinkAnnotation.Url(MarketSource.CoinGecko.url, linkInteractionListener = openLink)) { append("CoinGecko API") }
+            append(" · ")
+            withLink(LinkAnnotation.Url(MarketSource.GeckoTerminal.url, linkInteractionListener = openLink)) { append("GeckoTerminal") }
+        } else {
+            withLink(LinkAnnotation.Url(source.url, linkInteractionListener = openLink)) { append(source.credit) }
+        }
+    }
+    Text(credit, modifier, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable

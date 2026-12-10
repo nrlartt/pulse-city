@@ -1,5 +1,6 @@
 server {
     listen ${PORT};
+    charset utf-8;
     root /usr/share/nginx/html;
     index index.html;
 

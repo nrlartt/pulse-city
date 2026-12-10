@@ -2,7 +2,7 @@
 
 Pulse City turns live Solana liquidity pools into an interactive 3D Android wallpaper. Each building is a pool. Tap one to read its market and risk data, add the token to My District, or open your Solana wallet.
 
-[Product site and demo](https://pulse-city-web-production.up.railway.app) · [Download the signed Android APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.3/pulse-city-v1.2.3.apk) · [Release notes and checksums](https://github.com/nrlartt/pulse-city/releases/tag/v1.2.3) · [Live city API](https://pulse-city-production.up.railway.app/city)
+[Product site and demo](https://pulse-city-web-production.up.railway.app) · [Download the signed Android APK](https://github.com/nrlartt/pulse-city/releases/download/v1.2.4/pulse-city-v1.2.4.apk) · [Release notes and checksums](https://github.com/nrlartt/pulse-city/releases/tag/v1.2.4) · [Live city API](https://pulse-city-production.up.railway.app/city)
 
 ## Features
 
@@ -92,6 +92,8 @@ From `proxy/`, use `npx wrangler secret put COINGECKO_API_KEY` for a paid key or
 
 The city snapshot contains up to 40 featured pools. **Alpha** prefers a recent catalog of up to 120 pools. It can use the city snapshot if the catalog is unavailable or saved. Alpha marks saved data and expires signals after 30 minutes. **Explore** combines the catalog and city snapshot, and searches the live market for matches outside those lists. The proxy caches city snapshots for 90 seconds, catalog pages as a combined snapshot for three minutes, and token security metadata for 30 minutes. Android saves the last city snapshot and Radar catalog for offline use. [CoinGecko API reference](https://docs.coingecko.com/reference/endpoint-overview)
 
+Pulse City credits the providers used for market data, on-chain signals and charts beside the displayed information. The city platform carries a tappable credit in the Android live wallpaper. The widget, My District, Radar, pool details and shared pool cards also display the applicable data sources. [CoinGecko attribution guide](https://brand.coingecko.com/resources/attribution-guide)
+
 ## How Solana Mobile is used
 
 - **Mobile Wallet Adapter.** The official Kotlin template’s Seeker Connect SDK uses MWA for wallet authorization, signing the current district, and signing and submitting a Solana Memo transaction. Mainnet is available in Settings. Market pools always follow Solana mainnet. The production host serves a Digital Asset Links statement for the release signing certificate. [Solana Mobile MWA guide](https://docs.solanamobile.com/android-native/using_mobile_wallet_adapter)
@@ -115,6 +117,6 @@ The low-poly meshes are under [`app/src/main/assets/models`](app/src/main/assets
 
 ## Development timeline
 
-Pulse City began on December 8, 2026 with the native Android wallpaper, the first market-driven scene, a CoinGecko proxy, and wallet-signed watchlists. Version 1.1.0 added the widget, Market Radar, and Wallpaper Studio. Version 1.2 expanded pool discovery. Subsequent updates added the Alpha shortlist, SKR and Seeker Genesis Token eligibility, address copying, and weather-driven snow cover.
+Pulse City began on December 8, 2026 with the native Android wallpaper, the first market-driven scene, a CoinGecko proxy, and wallet-signed watchlists. Version 1.1.0 added the widget, Market Radar, and Wallpaper Studio. Version 1.2 expanded pool discovery. Subsequent updates added the Alpha shortlist, SKR and Seeker Genesis Token eligibility, address copying, weather-driven snow cover, and provider-specific data attribution.
 
 The [release checklist](docs/release-checklist.md) records installation, widget and wallet smoke tests on Android 15, proxy verification, and the steps to reproduce them.

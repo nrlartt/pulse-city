@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a1216">
+  <meta name="description" content="Learn how Pulse City handles market requests, optional weather data and Solana wallet activity.">
+  <title>Privacy Policy | Pulse City</title>
+  <link rel="icon" href="media/icon.webp" type="image/webp">
+  <link rel="preload" href="media/manrope.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header content">
+    <a class="brand" href="./">
+      <img src="media/icon.webp" alt="" width="39" height="39">
+      <span>Pulse City</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="./">Product</a>
+      <a href="terms.html">Terms of Service</a>
+    </nav>
+  </header>
+
+  <main id="main" class="legal content">
+    <article class="legal-document" aria-labelledby="privacy-title">
+      <h1 id="privacy-title">Privacy Policy</h1>
+      <p class="legal-meta">Effective <time datetime="2026-12-10">December 10, 2026</time></p>
+      <p class="legal-intro">nrlartt publishes the Pulse City Android app and product website. This policy explains how the app, website and Pulse City market API handle information. You can use Pulse City without creating a Pulse City account.</p>
+
+      <section>
+        <h2>Market data and the website</h2>
+        <p>Pulse City’s market API receives requests when the app refreshes market data, looks up a token or pool, or updates the My District view. Depending on the feature, requests can include search text and public token or pool addresses, including the token mints in your watchlist. The API obtains relevant market data from CoinGecko or GeckoTerminal. Your wallet address and watchlist signature stay outside this market-data flow.</p>
+        <p>The API uses temporary in-memory counters for network addresses to limit request volume. Hosting infrastructure can also record standard request details such as the IP address, requested URL and time. The product website delivers its pages, media and downloads directly and does not set advertising or analytics cookies.</p>
+      </section>
+
+      <section>
+        <h2>Optional local weather</h2>
+        <p>When you search for a city, the app sends the search text and the search language to Open-Meteo. When you select a city or choose <strong>Use my area</strong>, the app rounds its coordinates to one decimal place, saves the area on your device and sends the rounded coordinates to Open-Meteo for weather and daylight data. <strong>Use my area</strong> needs Android’s approximate location permission and reads the device’s location when you request it. Later wallpaper refreshes use the saved area.</p>
+        <p>Use <strong>Forget saved area</strong> to remove the area and cached weather from Pulse City. You can change or revoke the app’s location permission in Android settings. <a href="https://open-meteo.com/en/terms">Open-Meteo terms and privacy information</a></p>
+      </section>
+
+      <section>
+        <h2>Wallet connections and on-chain activity</h2>
+        <p>If you connect a supported wallet, it shares your public Solana address and issues an authorization that the app can store on your device. Your wallet controls your private keys and recovery phrase. Pulse City uses the public address to display the connection and to check SKR and Seeker Genesis Token eligibility through the Solana mainnet RPC service. These checks read public blockchain records.</p>
+        <p>If you sign a My District message, your wallet receives the selected network, your public address and the watchlist’s token mints as part of that message. The app stores the returned signature and watchlist on your device. This message is signed off-chain.</p>
+        <p>If you use the optional memo feature, the app sends your public address and the prepared memo information to the selected Solana RPC service to check your balance and estimate the fee. Your wallet handles approval and submission. A confirmed memo, the signer’s address and the transaction details are recorded on the public Solana network, where other people may view them.</p>
+      </section>
+
+      <section>
+        <h2>Storage and your choices</h2>
+        <p>The app stores settings, the watchlist, wallet authorization and eligibility information, and cached market and weather data on your device. You can disconnect your wallet in the app, remove entries from My District, or clear all Pulse City data in Android settings. Your wallet may provide additional controls for connected apps. Clearing app data does not remove public blockchain records or information held by an external service.</p>
+        <p>When you copy an address or share a pool card, your selection goes to the Android clipboard or the app you choose to share with. When you visit an external link, that service handles your visit under its own policies.</p>
+        <p>If you get Pulse City through the Solana dApp Store, Solana Mobile handles your use of the store and its other services under its own policy. <a href="https://legal.solanamobile.com/privacy-policy">Solana Mobile privacy policy</a></p>
+      </section>
+
+      <section>
+        <h2>Privacy requests</h2>
+        <p>Depending on your location, you may have rights to access, correct or delete personal information, or to object to some uses of it. Contact nrlartt through the Pulse City support page to request a private contact method. GitHub issues are public, so keep personal information, wallet secrets and other sensitive details out of the report. <a href="https://github.com/nrlartt/pulse-city/issues">Pulse City support</a></p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="footer content">
+    <a class="brand" href="./"><img src="media/icon.webp" alt="" width="32" height="32">Pulse City</a>
+    <div class="footer-links">
+      <a href="terms.html">Terms of Service</a>
+      <a href="https://github.com/nrlartt/pulse-city/issues">Support</a>
+    </div>
+  </footer>
+</body>
+</html>

@@ -26,14 +26,19 @@ def webp(source, name, max_width):
 def build(preview):
     demo = release / "pulse-city-demo.mp4"
     poster = release / "store" / "demo-poster.png"
-    apk = root / ".release" / "v1.2.3" / "pulse-city-v1.2.3.apk"
+    android_build = (root / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    version = re.search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', android_build)
+    if version is None:
+        raise ValueError("Pulse City release version is missing")
+    tag = f"v{version.group(1)}"
+    apk = root / ".release" / tag / f"pulse-city-{tag}.apk"
     if not preview:
         for source in (demo, poster, apk):
             if not source.is_file():
                 raise FileNotFoundError(source)
 
     media.mkdir(parents=True, exist_ok=True)
-    for filename in ("index.html", "styles.css", "main.js", "OFL-Manrope.txt"):
+    for filename in ("index.html", "privacy.html", "terms.html", "styles.css", "main.js", "OFL-Manrope.txt"):
         shutil.copyfile(site / filename, distribution / filename)
 
     assets = root / "app" / "src" / "main"

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Storage } from "../src/cache.ts";
-import { isAddress, type Snapshot } from "../src/market.ts";
+import { isAddress, poolRows, type Snapshot } from "../src/market.ts";
 import { createHandler } from "../src/service.ts";
 
 const pool = "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr";
@@ -71,7 +71,9 @@ test("uses live fields and supplies a compact city, chart and district schema", 
   assert.equal(city.buildings[0].name, "Test Coin");
   assert.equal(city.buildings[0].mintAuthority, true);
   assert.equal(city.buildings[0].freezeAuthority, false);
+  assert.equal(city.buildings[0].riskSource, "geckoterminal");
   assert.equal(city.buildings[0].largeBuyUsd, 1200);
+  assert.equal(city.buildings[0].largeBuySource, "geckoterminal");
   assert.equal(city.buildings[0].isNew, true);
   const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
   assert.equal(detail.token.pool, pool);
@@ -82,6 +84,39 @@ test("uses live fields and supplies a compact city, chart and district schema", 
   const district = await (await handler(request(`/district?tokens=${token},${token}`))).json();
   assert.equal(district.buildings.length, 1);
   assert.equal(district.buildings[0].token, token);
+});
+
+test("keeps risk and trade providers independent of a fallback pool provider", async () => {
+  const handler = createHandler({ COINGECKO_API_KEY: "fixture-pro" }, undefined, undefined, marketMock((url) => {
+    if (url.hostname !== "pro-api.coingecko.com") return undefined;
+    if (url.pathname.endsWith("/trending_pools") || url.pathname.endsWith("/new_pools")) {
+      return new Response(null, { status: 503 });
+    }
+    if (url.pathname.endsWith("/megafilter")) return Response.json({ data: [] });
+    return undefined;
+  }));
+  const city = await (await handler(request("/city"))).json();
+  const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
+  const district = await (await handler(request(`/district?tokens=${token}`))).json();
+  for (const building of [city.buildings[0], detail.token, district.buildings[0]]) {
+    assert.equal(building.source, "geckoterminal");
+    assert.equal(building.riskSource, "coingecko");
+    assert.equal(building.mintAuthority, true);
+    assert.equal(building.freezeAuthority, false);
+    assert.equal(building.largeBuySource, "coingecko");
+    assert.equal(building.largeBuyUsd, 1200);
+  }
+});
+
+test("leaves unavailable risk and trade providers unset", async () => {
+  const handler = createHandler({}, undefined, undefined, marketMock((url) => {
+    if (url.pathname.endsWith("/info")) return Response.json({ data: { attributes: {} } });
+    if (url.pathname.endsWith("/trades")) return Response.json({ data: [] });
+    return undefined;
+  }));
+  const city = await (await handler(request("/city"))).json();
+  assert.equal(city.buildings[0].riskSource, null);
+  assert.equal(city.buildings[0].largeBuySource, null);
 });
 
 test("catalog combines real upstream pages, removes duplicate pools and leaves city at 40", async () => {
@@ -190,7 +225,7 @@ test("retains the OHLCV fallback provider independently of the pool provider", a
   assert.equal(fallbackCalls, 1);
 });
 
-test("serves an older saved chart without guessing its provider", async () => {
+test("refreshes old chart data without guessing its provider", async () => {
   const previous = [[1, 2, 3, 1, 2, 4]];
   const storage: Storage = {
     async read(key) {
@@ -198,14 +233,44 @@ test("serves an older saved chart without guessing its provider", async () => {
     },
     async write() {},
   };
+  const detailPath = `/token/${token}?pool=${pool}`;
+  const handler = createHandler({}, storage, undefined, marketMock());
+  const refreshed = await (await handler(request(detailPath))).json();
+  assert.deepEqual(refreshed.ohlcv.map((candle: number[]) => candle[0]), [1, 2]);
+  assert.equal(refreshed.ohlcvSource, "pool");
+  assert.equal(refreshed.ohlcvProvider, "geckoterminal");
+
+  const unavailable = createHandler({}, storage, undefined, marketMock((url) => {
+    if (url.pathname.endsWith("/ohlcv/hour") || url.pathname.endsWith("/coins/test-coin/ohlc")) {
+      return new Response(null, { status: 503 });
+    }
+    return undefined;
+  }));
+  const detail = await (await unavailable(request(detailPath))).json();
+  assert.deepEqual(detail.ohlcv, []);
+  assert.equal(detail.ohlcvSource, "unavailable");
+  assert.equal(detail.ohlcvProvider, null);
+});
+
+test("preserves a cached chart with a recorded provider different from the pool provider", async () => {
+  const saved = { ohlcv: [[1, 2, 3, 1, 2, 4]], ohlcvProvider: "coingecko" };
+  const storage: Storage = {
+    async read(key) {
+      if (key.includes(":chart:")) return { value: saved, freshUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 };
+    },
+    async write() {},
+  };
+  let upstreamCharts = 0;
   const handler = createHandler({}, storage, undefined, marketMock((url) => {
-    assert.ok(!url.pathname.endsWith("/ohlcv/hour"));
+    if (url.pathname.endsWith("/ohlcv/hour")) upstreamCharts++;
     return undefined;
   }));
   const detail = await (await handler(request(`/token/${token}?pool=${pool}`))).json();
-  assert.deepEqual(detail.ohlcv, previous);
+  assert.deepEqual(detail.ohlcv, saved.ohlcv);
   assert.equal(detail.ohlcvSource, "pool");
-  assert.equal(detail.ohlcvProvider, null);
+  assert.equal(detail.ohlcvProvider, "coingecko");
+  assert.equal(detail.token.source, "geckoterminal");
+  assert.equal(upstreamCharts, 0);
 });
 
 test("sends secrets only to their configured CoinGecko hosts", async () => {
@@ -237,10 +302,11 @@ test("sends secrets only to their configured CoinGecko hosts", async () => {
 });
 
 test("serves saved city data during upstream faults and exposes cache age in a response header", async () => {
+  const [building] = poolRows({ data: [poolRow], included: tokens });
   const expiredCity: Snapshot = {
     updatedAt: "2026-12-07T20:00:00.000Z", source: "geckoterminal",
     sky: { mood: "neutral", fearGreed: null, source: "unavailable", marketChange24h: null },
-    buildings: [],
+    buildings: [{ ...building, source: "geckoterminal", gtScore: 42, largeBuyUsd: 1200, largeBuyAt: now }],
   };
   const storage: Storage = {
     async read(key) {
@@ -253,7 +319,12 @@ test("serves saved city data during upstream faults and exposes cache age in a r
   const response = await handler(request("/city"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("X-Pulse-Cache"), "stale");
-  assert.equal((await response.json()).updatedAt, expiredCity.updatedAt);
+  const city = await response.json();
+  assert.equal(city.updatedAt, expiredCity.updatedAt);
+  assert.equal(city.buildings[0].source, "geckoterminal");
+  assert.equal(city.buildings[0].priceChange24h, -4.2);
+  assert.equal(city.buildings[0].gtScore, null);
+  assert.equal(city.buildings[0].largeBuyUsd, null);
 
   const cold = await createHandler({}, undefined, undefined, unavailable)(request("/city"));
   assert.equal(cold.status, 503);

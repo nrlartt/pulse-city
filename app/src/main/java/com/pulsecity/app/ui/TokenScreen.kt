@@ -57,7 +57,6 @@ internal fun TokenScreen(
     initial: CityBuilding?,
     watched: Boolean,
     wallet: WalletUiState,
-    marketSource: MarketSource?,
     snapshotTime: String?,
     onBack: () -> Unit,
     load: suspend () -> TokenDetail,
@@ -80,7 +79,7 @@ internal fun TokenScreen(
     }
     val building = detail?.token ?: initial
     val links = LocalUriHandler.current
-    val provider = building?.marketSource ?: marketSource ?: MarketSource.Mixed
+    val provider = building?.marketSource?.takeUnless { it == MarketSource.Mixed }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -125,16 +124,29 @@ internal fun TokenScreen(
                     PoolMetric("Buys · 1h", building.buys1h?.toString() ?: "—", Modifier.weight(1f), Mint)
                     PoolMetric("Sells · 1h", building.sells1h?.toString() ?: "—", Modifier.weight(1f), Coral)
                 }
-                building.largeBuyUsd?.let { RiskLine("Recent large buy", dollars(it, true), Amber) }
                 if (building.isNew) PoolConstruction(ConstructionStage.forLiquidity(building.liquidityUsd))
-                Credit(source = provider)
+                val tradeSource = building.largeBuySource
+                val largeBuy = building.largeBuyUsd
+                if (largeBuy != null && tradeSource != null) {
+                    if (tradeSource != provider) {
+                        Credit(source = provider)
+                        HorizontalDivider(color = Stroke)
+                    }
+                    RiskLine("Recent large buy", dollars(largeBuy, true), Amber)
+                    Credit(source = tradeSource)
+                } else {
+                    Credit(source = provider)
+                }
             }
             PanelCard {
                 SectionTitle("Risk signals")
-                RiskLine("GT Score", building.gtScore?.let { "${it.toInt()} / 100" } ?: "Unavailable",
-                    if ((building.gtScore ?: 100.0) < 45) Coral else Muted)
-                AuthorityLine("Mint authority", building.mintAuthority)
-                AuthorityLine("Freeze authority", building.freezeAuthority)
+                val verifiedRisk = building.takeIf { it.riskSource != null }
+                val score = verifiedRisk?.gtScore
+                RiskLine("GT Score", score?.let { "${it.toInt()} / 100" } ?: "Unavailable",
+                    if (score != null && score < 45) Coral else Muted)
+                AuthorityLine("Mint authority", verifiedRisk?.mintAuthority)
+                AuthorityLine("Freeze authority", verifiedRisk?.freezeAuthority)
+                Credit(source = verifiedRisk?.riskSource)
             }
             PanelCard {
                 SectionTitle("On-chain details")
@@ -196,10 +208,12 @@ private fun CopyAddressRow(label: String, address: String) {
 }
 
 @Composable
-private fun PoolPriceCard(building: CityBuilding, detail: TokenDetail?, provider: MarketSource, snapshotTime: String?, loading: Boolean) {
+private fun PoolPriceCard(building: CityBuilding, detail: TokenDetail?, provider: MarketSource?, snapshotTime: String?, loading: Boolean) {
     val tint = changeColor(building.priceChange24h)
-    val candles = remember(detail?.ohlcv) {
-        detail?.ohlcv.orEmpty().filter { it.close.isFinite() && it.close >= 0.0 }
+    val chartProvider = detail?.ohlcvProvider?.takeUnless { it == MarketSource.Mixed }
+    val candles = remember(detail?.ohlcv, chartProvider) {
+        if (chartProvider == null) emptyList()
+        else detail?.ohlcv.orEmpty().filter { it.close.isFinite() && it.close >= 0.0 }
             .distinctBy(Candle::timestamp).sortedBy(Candle::timestamp).takeLast(24)
     }
     var selection by remember(building.pool, candles) { mutableStateOf<Candle?>(null) }
@@ -231,18 +245,13 @@ private fun PoolPriceCard(building: CityBuilding, detail: TokenDetail?, provider
                 if (selection != null) Text(candleTime(close), color = Cloud, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(candleTime(candles.last()), color = Muted, fontSize = 11.sp)
             }
-            val chartProvider = detail?.ohlcvProvider
-            if (chartProvider == null) {
-                Text("Chart provider unavailable", color = Muted, fontSize = 11.sp)
-            } else if (chartProvider != provider) {
-                Credit(source = chartProvider)
-            }
+            if (chartProvider != provider) Credit(source = chartProvider)
         } else {
             Text(if (loading) "Loading hourly closes…" else "Hourly price history unavailable",
                 color = Muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Credit(Modifier.weight(1f), provider)
+            if (provider != null) Credit(Modifier.weight(1f), provider) else Spacer(Modifier.weight(1f))
             if (observation != null) {
                 val time = localTime(observation)
                 if (detail?.isCached == true) Tag("Cached · $time", Amber)

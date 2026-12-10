@@ -202,7 +202,6 @@ class MainActivity : ComponentActivity() {
                                 initial = initial,
                                 watched = activeToken in district.tokens,
                                 wallet = wallet,
-                                marketSource = snapshot?.marketSource,
                                 snapshotTime = observedAt,
                                 onBack = { token = null; pool = null },
                                 load = { store.token(activeToken, selectedPool, initial, observedAt) },
@@ -299,7 +298,6 @@ class MainActivity : ComponentActivity() {
                                 onChain = { store.updateSettings(chain = it) },
                                 onConnectWallet = { model.connect(this@MainActivity) },
                                 onCheckSeeker = { model.checkSeeker() },
-                                onLink = ::openLink,
                             )
                         } }
                     }

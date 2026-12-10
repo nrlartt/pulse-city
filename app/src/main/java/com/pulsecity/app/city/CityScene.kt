@@ -1,10 +1,13 @@
 package com.pulsecity.app.city
 
 import com.pulsecity.app.data.CityBuilding
+import com.pulsecity.app.data.CitySky
 import com.pulsecity.app.data.CitySnapshot
 import com.pulsecity.app.data.LocalWeather
+import com.pulsecity.app.data.MarketSource
 import com.pulsecity.app.data.WallpaperStyle
 import com.pulsecity.app.data.WeatherCondition
+import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.ln1p
@@ -51,7 +54,15 @@ internal data class CityGeometry(
     val sparks: FloatArray,
     val picks: List<PickTarget>,
     val atmosphere: CityAtmosphere,
+    val credit: MarketSource?,
+    val activity: List<BuildingSignal>,
 )
+
+internal fun CitySky.marketSignal(): Float? = when (source) {
+    "fear-greed" -> fearGreed?.takeIf { it in 0..100 }?.let { (it - 50f) / 50f }
+    "market-change" -> marketChange24h?.takeIf(Double::isFinite)?.div(5.0)?.coerceIn(-1.0, 1.0)?.toFloat()
+    else -> null
+}
 
 internal enum class SceneTheme(val shaderId: Float, val artwork: String? = null) {
     Market(0f), Harbor(1f), Blueprint(2f), Night(3f), Neon(4f),
@@ -93,16 +104,10 @@ internal data class CityAtmosphere(
                 WeatherCondition.SNOW -> SceneWeather.Snow
                 null -> null
             }
-            val sky = input.snapshot?.sky
-            val signal = when (sky?.source) {
-                "fear-greed" -> sky.fearGreed?.let { (it - 50f) / 50f }
-                "market-change" -> sky.marketChange24h?.toFloat()?.div(5f)
-                else -> null
-            }
             return CityAtmosphere(
                 theme = theme,
                 weather = reported ?: SceneWeather.None,
-                marketLight = signal?.coerceIn(-1f, 1f) ?: 0f,
+                marketLight = input.snapshot?.sky?.marketSignal() ?: 0f,
                 snowCover = sqrt(((input.weather?.snowDepthCm ?: 0) / 20f).coerceIn(0f, 1f)),
                 fallingSnow = reported == SceneWeather.Snow || (input.weather?.snowfallCm ?: 0.0) > 0.0,
             )
@@ -121,6 +126,16 @@ internal object CityScene {
     private const val GRID = 3.42f
 
     private data class Site(val x: Float, val z: Float)
+
+    private data class PlacedPool(val building: CityBuilding, val site: Site, val watched: Boolean) {
+        val construction = ConstructionStage.forLiquidity(building.liquidityUsd).takeIf { building.isNew }
+        val hasRiskColor = (construction == null || construction.progress != null) &&
+            (building.mintAuthority == true || building.freezeAuthority == true || (building.gtScore ?: 100.0) < 45.0)
+    }
+
+    private data class SceneMarket(
+        val placed: List<PlacedPool>, val source: MarketSource?, val activity: List<BuildingSignal>,
+    )
 
     private data class Palette(
         val water: Rgb, val island: Rgb, val lot: Rgb, val district: Rgb, val staging: Rgb,
@@ -158,12 +173,51 @@ internal object CityScene {
         Site(-9.5f + (index % 6) * 3.8f, -13.3f - (index / 6) * 3.2f)
     }
 
+    fun credit(input: SceneInput, now: Instant = Instant.now()): MarketSource? = market(input, now).source
+
+    private fun market(input: SceneInput, now: Instant = Instant.now()): SceneMarket {
+        val snapshot = input.snapshot
+        val feed = snapshot?.buildings.orEmpty()
+        val pools = (feed + input.districtBuildings.filter { it.token in input.watched })
+            .distinctBy { it.pool }.sortedWith(compareByDescending<CityBuilding> { it.volume24h ?: 0.0 }.thenBy { it.pool })
+        val district = pools.filter { it.token in input.watched }.distinctBy { it.token }.take(districtSites.size)
+        val districtPools = district.mapTo(HashSet(), CityBuilding::pool)
+        val ranked = pools.filterNot { it.pool in districtPools }
+        val volumeMedian = ranked.getOrNull(ranked.size / 2)?.volume24h ?: 0.0
+        val staged = ranked.filter { it.isNew && (it.volume24h ?: 0.0) <= max(2_000.0, volumeMedian) }
+            .take(stagingSites.size)
+        val stagedPools = staged.mapTo(HashSet(), CityBuilding::pool)
+        val downtown = ranked.filterNot { it.pool in stagedPools }.take(sites.size)
+        val spareStaging = ranked.filterNot { it in downtown || it.pool in stagedPools }
+        val placed = district.zip(districtSites) { pool, site -> PlacedPool(pool, site, true) } +
+            downtown.zip(sites) { pool, site -> PlacedPool(pool, site, false) } +
+            (staged + spareStaging).zip(stagingSites) { pool, site -> PlacedPool(pool, site, false) }
+        val activity = if (snapshot == null || input.reduceMotion) emptyList() else {
+            val visiblePools = placed.mapTo(HashSet()) { it.building.pool }
+            BuildingActivity.forScene(snapshot, visiblePools, districtPools, now)
+        }
+        val feedPools = feed.mapTo(HashSet(), CityBuilding::pool)
+        val source = MarketSource.combine(buildList {
+            for (lot in placed) {
+                val pool = lot.building
+                val provider = pool.marketSource ?: snapshot?.marketSource.takeIf { pool.pool in feedPools }
+                add(provider)
+                if (lot.hasRiskColor) add(pool.riskSource ?: provider)
+                if ((pool.largeBuyUsd ?: 0.0) > 0.0) add(pool.largeBuySource)
+            }
+            if (snapshot?.sky?.marketSignal() != null) add(MarketSource.CoinGecko)
+            addAll(activity.map(BuildingSignal::source))
+        })
+        return SceneMarket(placed, source, activity)
+    }
+
     fun build(input: SceneInput): CityGeometry {
         val blocks = mutableListOf<Float>()
         val buildings = mutableListOf<Float>()
         val beacons = mutableListOf<Float>()
         val sparks = mutableListOf<Float>()
         val picks = mutableListOf<PickTarget>()
+        val market = market(input)
         val atmosphere = CityAtmosphere.from(input)
         val palette = when (atmosphere.theme) {
             SceneTheme.Market -> marketPalette
@@ -217,31 +271,19 @@ internal object CityScene {
         }
         if (atmosphere.theme == SceneTheme.Harbor) addHarborLights(blocks, palette)
 
-        val market = (input.snapshot?.buildings.orEmpty() + input.districtBuildings.filter { it.token in input.watched })
-            .distinctBy { it.pool }.sortedWith(compareByDescending<CityBuilding> { it.volume24h ?: 0.0 }.thenBy { it.pool })
-        if (market.isEmpty()) {
+        if (market.placed.isEmpty()) {
             // A quiet city can render before the first snapshot. These structures have no token or metrics.
             sites.take(28).forEachIndexed { index, site ->
                 val seed = hash(index * 97531 + 6671)
                 val height = .75f + seed * seed * (2.4f + 6.7f * (1f - index / 29f))
                 val accent = (if (index % 6 == 1) palette.neutral else palette.gain).intensity(.44f)
-                tower(buildings, blocks, beacons, sparks, site, null, height, 1.18f + seed * .54f, accent, seed, false, null)
+                tower(buildings, blocks, beacons, sparks, site, null, height, 1.18f + seed * .54f, accent, seed, false, null, false)
             }
-            return geometry(blocks, buildings, beacons, sparks, picks, atmosphere)
+            return geometry(blocks, buildings, beacons, sparks, picks, atmosphere, market)
         }
 
-        val district = market.filter { it.token in input.watched }.distinctBy { it.token }.take(districtSites.size)
-        val districtPools = district.mapTo(HashSet()) { it.pool }
-        val ranked = market.filterNot { it.pool in districtPools }
-        val volumeMedian = ranked.getOrNull(ranked.size / 2)?.volume24h ?: 0.0
-        val staged = ranked.filter { it.isNew && (it.volume24h ?: 0.0) <= max(2_000.0, volumeMedian) }
-            .take(stagingSites.size)
-        val stagedPools = staged.mapTo(HashSet()) { it.pool }
-        val downtown = ranked.filterNot { it.pool in stagedPools }.take(sites.size)
-        val spareStaging = ranked.filterNot { it in downtown || it.pool in stagedPools }
-        val placed = district.zip(districtSites) + downtown.zip(sites) + (staged + spareStaging).zip(stagingSites)
-        for ((building, site) in placed) {
-            val watched = building.pool in districtPools
+        for (lot in market.placed) {
+            val (building, site, watched) = lot
             val seed = hash(building.pool.hashCode())
             val height = (.72 + 8.1 * logarithm(building.volume24h ?: 0.0, 1_000.0, 8_000_000.0)).toFloat()
             val width = (.78 + 1.60 * logarithm(building.liquidityUsd ?: 0.0, 750.0, 750_000.0)).toFloat()
@@ -253,14 +295,14 @@ internal object CityScene {
                 else -> palette.neutral.intensity(.62f)
             }
             val maxWidth = if (watched) min(width, 1.94f) else width
-            val construction = ConstructionStage.forLiquidity(building.liquidityUsd).takeIf { building.isNew }
-            tower(buildings, blocks, beacons, sparks, site, building, height, maxWidth, accent, seed, watched, construction)
+            val construction = lot.construction
+            tower(buildings, blocks, beacons, sparks, site, building, height, maxWidth, accent, seed, watched, construction, lot.hasRiskColor)
             val coreFraction = if (construction == null) 1f else construction.progress ?: 0f
             val roofLightY = (TOWER_BASE + height + ROOF_LIGHT_OFFSET).takeIf { watched }
             picks += PickTarget(building.token, building.pool, site.x, site.z, maxWidth * .55f, maxWidth * .47f,
                 roofLightY?.plus(.18f) ?: height + .4f, TOWER_BASE + height * coreFraction * .68f, roofLightY)
         }
-        return geometry(blocks, buildings, beacons, sparks, picks, atmosphere)
+        return geometry(blocks, buildings, beacons, sparks, picks, atmosphere, market)
     }
 
     private fun addHarborLights(blocks: MutableList<Float>, palette: Palette) {
@@ -291,14 +333,12 @@ internal object CityScene {
         seed: Float,
         watched: Boolean,
         construction: ConstructionStage?,
+        risky: Boolean,
     ) {
         val depth = width * .84f
         val x = site.x
         val z = site.z
         val floor = TOWER_BASE
-        val risky = building?.let {
-            it.mintAuthority == true || it.freezeAuthority == true || (it.gtScore ?: 100.0) < 45.0
-        } ?: false
         val base = if (watched) Rgb(0x8263f1) else accent
         boxes.box(x + .23f, floor - .02f, z + .22f, width + .64f, .022f, depth + .62f, Rgb(0x0d1724))
         boxes.box(x, floor + .025f, z, width + .24f, .13f, depth + .24f, Rgb(0x324257))
@@ -400,6 +440,7 @@ internal object CityScene {
 
     private fun geometry(
         blocks: List<Float>, buildings: List<Float>, beacons: List<Float>, sparks: List<Float>,
-        picks: List<PickTarget>, atmosphere: CityAtmosphere,
-    ) = CityGeometry(blocks.toFloatArray(), buildings.toFloatArray(), beacons.toFloatArray(), sparks.toFloatArray(), picks, atmosphere)
+        picks: List<PickTarget>, atmosphere: CityAtmosphere, market: SceneMarket,
+    ) = CityGeometry(blocks.toFloatArray(), buildings.toFloatArray(), beacons.toFloatArray(), sparks.toFloatArray(),
+        picks, atmosphere, market.source, market.activity)
 }

@@ -127,8 +127,8 @@ internal fun RadarScreen(
         creditedPools.groupingBy { it.symbol.uppercase(Locale.ROOT) }.eachCount().filterValues { it > 1 }.keys
     }
     val provider = remember(creditedPools, feed?.source) {
-        val providers = creditedPools.mapNotNull { it.marketSource ?: feed?.source }.distinct()
-        if (providers.size > 1) MarketSource.Mixed else providers.singleOrNull() ?: feed?.source
+        val fallback = feed?.source?.takeUnless { it == MarketSource.Mixed }
+        MarketSource.combine(creditedPools.map { it.marketSource ?: fallback })
     }
     val leader = pools.firstOrNull().takeUnless { mode == RadarMode.All }
     val focus = LocalFocusManager.current
@@ -305,7 +305,8 @@ internal fun RadarScreen(
 }
 
 private fun withSource(pools: List<CityBuilding>, source: MarketSource?): List<CityBuilding> =
-    if (source == null) pools else pools.map { if (it.marketSource == null) it.copy(marketSource = source) else it }
+    if (source == null || source == MarketSource.Mixed) pools
+    else pools.map { if (it.marketSource == null) it.copy(marketSource = source) else it }
 
 @Composable
 private fun RadarHeading(status: String, working: Boolean, tint: Color, onRefresh: () -> Unit) {

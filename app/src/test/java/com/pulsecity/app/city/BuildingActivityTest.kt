@@ -60,6 +60,20 @@ class BuildingActivityTest {
         assertTrue(BuildingActivity.select(snapshot(volatilePool), now, limit = 0).isEmpty())
     }
 
+    @Test fun creditsTradeProviderIndependentlyFromPoolProvider() {
+        val buy = pool("buy").copy(
+            largeBuyUsd = 4_000.0,
+            largeBuyAt = now.minusSeconds(25).toString(),
+            largeBuySource = MarketSource.CoinGecko,
+            marketSource = MarketSource.GeckoTerminal,
+        )
+        val gain = pool("gain").copy(priceChange24h = 15.0, marketSource = MarketSource.GeckoTerminal)
+        val signals = BuildingActivity.forScene(snapshot(buy, gain), setOf("buy", "gain"), emptySet(), now)
+
+        assertEquals(listOf(MarketSource.CoinGecko, MarketSource.GeckoTerminal), signals.map { it.source })
+        assertEquals(listOf("gain"), BuildingActivity.forScene(snapshot(buy, gain), setOf("gain"), emptySet(), now).map { it.pool })
+    }
+
     @Test fun animationExpiresAtTheOldestRelevantDeadline() {
         val buy = pool("buy").copy(largeBuyUsd = 24_600.0, largeBuyAt = now.minusSeconds(870).toString())
         val launch = pool("launch").copy(isNew = true, ageHours = 11.75)

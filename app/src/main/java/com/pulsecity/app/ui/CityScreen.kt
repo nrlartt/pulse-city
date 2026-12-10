@@ -1,5 +1,6 @@
 package com.pulsecity.app.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,10 @@ import com.pulsecity.app.city.BuildingActivity
 import com.pulsecity.app.city.BuildingSignal
 import com.pulsecity.app.city.BuildingSignalKind
 import com.pulsecity.app.city.CityPreviewView
+import com.pulsecity.app.city.CityScene
+import com.pulsecity.app.city.SceneInput
 import com.pulsecity.app.city.accent
+import com.pulsecity.app.city.marketSignal
 import com.pulsecity.app.data.CityBuilding
 import com.pulsecity.app.data.CityRefreshStatus
 import com.pulsecity.app.data.CitySettings
@@ -67,6 +71,8 @@ internal fun CityScreen(
     val rising = buildings.count { (it.priceChange24h ?: 0.0) > 0.0 }
     val falling = buildings.count { (it.priceChange24h ?: 0.0) < 0.0 }
     val sceneName = WallpaperStyle.fromKey(settings.effectiveTheme).title
+    val sceneCredit = rememberSceneCredit(snapshot, watched, districtBuildings, settings.reduceMotion)
+    val activityCredit = remember(signals) { MarketSource.combine(signals.map(BuildingSignal::source)) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 26.dp),
@@ -103,13 +109,13 @@ internal fun CityScreen(
                         Text("Styles ↗", fontWeight = FontWeight.Bold, color = Cloud)
                     }
                 }
-                if (snapshot != null || weather != null) {
+                if (sceneCredit != null || weather != null) {
                     HorizontalDivider(color = Stroke)
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (snapshot != null) Credit(Modifier.weight(1f), source = snapshot.marketSource)
+                        if (sceneCredit != null) Credit(Modifier.weight(1f), source = sceneCredit)
                         if (weather != null) WeatherCredit()
                     }
                 }
@@ -147,7 +153,8 @@ internal fun CityScreen(
         }
         if (snapshot != null && signals.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Credit(Modifier.weight(1f), source = snapshot.marketSource)
+                if (activityCredit != null) Credit(Modifier.weight(1f), source = activityCredit)
+                else Spacer(Modifier.weight(1f))
                 TextButton(onRefresh, enabled = !refresh.isRefreshing) { Text(if (refresh.isRefreshing) "Refreshing" else "Refresh") }
             }
         }
@@ -160,19 +167,21 @@ internal fun CityScreen(
             PanelCard {
                 SectionTitle("Market overview")
                 val sky = snapshot.sky
-                val sentiment = sky.fearGreed?.let { "$it / 100" } ?: sky.marketChange24h?.let(::change)
+                val sentiment = if (sky.marketSignal() == null) null else when (sky.source) {
+                    "fear-greed" -> "${sky.fearGreed} / 100"
+                    else -> sky.marketChange24h?.let(::change)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat("POOLS", buildings.size.toString(), Modifier.weight(.9f))
                     Stat("NEW POOLS", buildings.count(CityBuilding::isNew).toString(), Modifier.weight(1.05f))
                     if (sentiment != null) {
-                        Stat(if (sky.fearGreed != null) "FEAR & GREED" else "MARKET · 24H", sentiment,
+                        Stat(if (sky.source == "fear-greed") "FEAR & GREED" else "MARKET · 24H", sentiment,
                             Modifier.weight(1.25f))
                     }
                 }
-                if (sentiment != null && snapshot.marketSource == MarketSource.GeckoTerminal) {
-                    Credit(source = MarketSource.CoinGecko)
-                }
-                Credit(source = snapshot.marketSource)
+                val overviewCredit = MarketSource.combine(buildings.map { it.marketSource ?: snapshot.marketSource } +
+                    MarketSource.CoinGecko.takeIf { sentiment != null })
+                Credit(source = overviewCredit)
             }
         }
         item {
@@ -187,6 +196,16 @@ internal fun CityScreen(
                 Text("+", color = Mint, fontSize = 21.sp)
             }
         }
+    }
+}
+
+@Composable
+internal fun rememberSceneCredit(
+    snapshot: CitySnapshot?, watched: Set<String>, districtBuildings: List<CityBuilding>, reduceMotion: Boolean,
+): MarketSource? {
+    val staticScene = reduceMotion || !ValueAnimator.areAnimatorsEnabled()
+    return remember(snapshot, watched, districtBuildings, staticScene) {
+        CityScene.credit(SceneInput(snapshot, watched, districtBuildings, reduceMotion = staticScene))
     }
 }
 

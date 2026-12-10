@@ -58,8 +58,9 @@ internal fun DistrictScreen(
             SectionTitle("Watchlist")
             Tag("${district.tokens.size} ${if (district.tokens.size == 1) "TOKEN" else "TOKENS"}")
         }
-        val sources = buildings.mapNotNull(CityBuilding::marketSource).distinct()
-        if (sources.isNotEmpty()) Credit(source = sources.singleOrNull() ?: MarketSource.Mixed)
+        val watchedPools = buildings.distinctBy(CityBuilding::token).associateBy(CityBuilding::token)
+        val sources = district.tokens.map { watchedPools[it]?.marketSource }
+        Credit(source = MarketSource.combine(sources))
         if (district.tokens.isEmpty()) {
             PanelCard {
                 Text("Your block is empty.", color = Cloud, fontWeight = FontWeight.SemiBold)
@@ -68,7 +69,7 @@ internal fun DistrictScreen(
             }
         }
         district.tokens.forEach { token ->
-            val building = buildings.firstOrNull { it.token == token }
+            val building = watchedPools[token]
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -138,7 +139,6 @@ internal fun SettingsScreen(
     onChain: (String) -> Unit,
     onConnectWallet: () -> Unit,
     onCheckSeeker: () -> Unit,
-    onLink: (String) -> Unit,
 ) {
     ScreenColumn {
         ScreenTitle("Settings", "Control the skyline, data refresh and wallet network.")
@@ -171,8 +171,7 @@ internal fun SettingsScreen(
             }
             Text("Interval while the city is visible. Android schedules background refreshes at 15 minutes or longer.",
                 color = Muted, fontSize = 13.sp)
-            Credit()
-            TextButton(onClick = { onLink("https://www.coingecko.com/en/api") }) { Text("CoinGecko API") }
+            Credit(source = MarketSource.Mixed)
         }
         PanelCard {
             SectionTitle("Wallet network")

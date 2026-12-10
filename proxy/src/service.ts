@@ -9,6 +9,9 @@ import {
 type Limit = (address: string, endpoint: "city" | "details") => Promise<boolean>;
 type Chart = { ohlcv: Candle[]; ohlcvSource: "pool" | "coin" | "unavailable"; ohlcvProvider: MarketSource | null };
 type PoolCandles = { ohlcv: Candle[]; ohlcvProvider: MarketSource };
+type SourcedRisk = Risk & { riskSource: MarketSource | null };
+type SourcedTrade = Pick<Building, "largeBuyUsd" | "largeBuyAt"> & { largeBuySource: MarketSource | null };
+const emptyTrade: SourcedTrade = { largeBuyUsd: null, largeBuyAt: null, largeBuySource: null };
 const cityLifetime = 90;
 const cityStaleLifetime = 6 * 60 * 60;
 const metadataLifetime = 30 * 60;
@@ -55,8 +58,8 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
   }
 
   async function readCityRisk(pools: Building[]) {
-    type RiskRecords = Record<string, { risk: Risk; refreshedAt: number }>;
-    const riskKey = `v1:${market.mode}:risk-batch`;
+    type RiskRecords = Record<string, { risk: SourcedRisk; refreshedAt: number }>;
+    const riskKey = `v2:${market.mode}:risk-batch`;
     const { value } = await cache.get<RiskRecords>(riskKey, cityLifetime, metadataStaleLifetime, async () => {
       const now = Date.now();
       const previous = await cache.peek<RiskRecords>(riskKey) ?? {};
@@ -84,27 +87,30 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
     const active = pools.filter((pool) => (pool.buys1h ?? 0) > 0)
       .sort((a, b) => (b.volume24h ?? 0) - (a.volume24h ?? 0)).slice(0, budget);
     const items = await mapWithLimit(active, 2, async (pool) => {
-      const key = `v1:${market.mode}:trades:${pool.pool}`;
+      const key = `v2:${market.mode}:trades:${pool.pool}:${pool.token}`;
       try {
         const result = await cache.get(key, cityLifetime, 300, async () => {
-          const { data } = await market.onchain(`${networkPath}/pools/${pool.pool}/trades`, {
+          const { data, source } = await market.onchain(`${networkPath}/pools/${pool.pool}/trades`, {
             trade_volume_in_usd_greater_than: "1000",
           }, true);
-          return largeBuy(data, pool.token);
+          const trade = largeBuy(data, pool.token);
+          return { ...trade, largeBuySource: trade.largeBuyUsd === null ? null : source };
         });
         return [pool.pool, result.value] as const;
       } catch {
-        return [pool.pool, { largeBuyUsd: null, largeBuyAt: null }] as const;
+        return [pool.pool, emptyTrade] as const;
       }
     });
     return new Map(items);
   }
 
-  async function getRisk(address: string): Promise<Risk> {
-    const key = `v1:${market.mode}:risk:${address}`;
+  async function getRisk(address: string): Promise<SourcedRisk> {
+    const key = riskCacheKey(address);
     const result = await cache.get(key, metadataLifetime, metadataStaleLifetime, async () => {
-      const result = await market.onchain(`${networkPath}/tokens/${address}/info`, {}, true);
-      return riskInfo(result.data);
+      const { data, source } = await market.onchain(`${networkPath}/tokens/${address}/info`, {}, true);
+      const risk = riskInfo(data);
+      const available = risk.gtScore !== null || risk.mintAuthority !== null || risk.freezeAuthority !== null;
+      return { ...risk, riskSource: available ? source : null };
     });
     return result.value;
   }
@@ -145,28 +151,25 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
       ]);
       return {
         updatedAt: new Date().toISOString(), attribution,
-        token: { ...building, ...risk },
+        token: withRisk(building, risk),
         ...chart, ohlcvCurrency: "usd",
       };
-    });
-    return result.value ? cachedJson(result.value, result.stale, 60) : errorJson(404, "No pool was found for this token.");
+    }, (value) => !value || value.ohlcv?.length === 0 || knownProvider(value.ohlcvProvider));
+    if (!result.value) return errorJson(404, "No pool was found for this token.");
+    return cachedJson({ ...result.value, token: withKnownEnrichment(result.value.token) }, result.stale, 60);
   }
 
   async function getChart(building: Building): Promise<Chart> {
     const key = `v1:${market.mode}:chart:${building.pool}:${building.token}`;
-    const direct = await cache.get<PoolCandles | Candle[]>(key, 300, cityStaleLifetime, async () => {
+    const direct = await cache.get<PoolCandles>(key, 300, cityStaleLifetime, async () => {
       const { data, source } = await market.onchain(`${networkPath}/pools/${building.pool}/ohlcv/hour`, {
         currency: "usd", limit: "24", token: building.token, include_empty_intervals: "true",
       });
       const result = candles(data);
       if (result.length === 0) throw new UpstreamError(503);
       return { ohlcv: result, ohlcvProvider: source };
-    }).then(({ value }) => value).catch(() => undefined);
-    if (direct) {
-      // Older cache entries contain the series without provider metadata.
-      const series = Array.isArray(direct) ? { ohlcv: direct, ohlcvProvider: null } : direct;
-      return { ...series, ohlcvSource: "pool" };
-    }
+    }, (value) => knownProvider(value?.ohlcvProvider)).then(({ value }) => value).catch(() => undefined);
+    if (direct) return { ...direct, ohlcvSource: "pool" };
     if (building.coingeckoId) {
       const coinId = building.coingeckoId;
       const fallback = await cache.get(`v1:${market.mode}:coin-chart:${coinId}`, 900, cityStaleLifetime, async () => {
@@ -185,16 +188,8 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
       try {
         const pool = cachedCity?.buildings.find((item) => item.token === address) ?? await getRemotePool(address);
         if (!pool) return { pool: null, failed: false };
-        const risk = await cache.peek<Risk>(`v1:${market.mode}:risk:${address}`) ?? emptyRisk;
-        return {
-          pool: {
-            ...pool,
-            gtScore: risk.gtScore ?? pool.gtScore,
-            mintAuthority: risk.mintAuthority ?? pool.mintAuthority,
-            freezeAuthority: risk.freezeAuthority ?? pool.freezeAuthority,
-          },
-          failed: false,
-        };
+        const risk = await cache.peek<SourcedRisk>(riskCacheKey(address));
+        return { pool: withKnownEnrichment(withRisk(pool, risk)), failed: false };
       } catch {
         return { pool: null, failed: true };
       }
@@ -236,7 +231,9 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
     }
     if (path === "/city") {
       const snapshot = await cache.get(cityKey, cityLifetime, cityStaleLifetime, loadCity);
-      return cachedJson({ ...snapshot.value, attribution }, snapshot.stale, cityLifetime);
+      return cachedJson({
+        ...snapshot.value, buildings: snapshot.value.buildings.map(withKnownEnrichment), attribution,
+      }, snapshot.stale, cityLifetime);
     }
     if (isCatalog) {
       const key = query
@@ -261,6 +258,34 @@ export function createHandler(env: Env, storage?: Storage, limit?: Limit, fetche
     }
     return tokenDetail(token, pool);
   }
+
+  function riskCacheKey(address: string) {
+    return `v2:${market.mode}:risk:${address}`;
+  }
+}
+
+function withRisk(pool: Building, risk?: SourcedRisk): Building {
+  if (!risk?.riskSource) return pool;
+  // Keep complementary fields only when both records name the same provider.
+  if (pool.riskSource !== risk.riskSource) return { ...pool, ...risk };
+  return {
+    ...pool,
+    gtScore: risk.gtScore ?? pool.gtScore,
+    mintAuthority: risk.mintAuthority ?? pool.mintAuthority,
+    freezeAuthority: risk.freezeAuthority ?? pool.freezeAuthority,
+  };
+}
+
+function withKnownEnrichment(pool: Building): Building {
+  return {
+    ...pool,
+    ...(pool.riskSource ? {} : { ...emptyRisk, riskSource: null }),
+    ...(pool.largeBuySource ? {} : emptyTrade),
+  };
+}
+
+function knownProvider(source: unknown): source is MarketSource {
+  return source === "coingecko" || source === "geckoterminal";
 }
 
 function mergePools(trending: Building[], discovery: Building[], filtered: Building[]): Building[] {

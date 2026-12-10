@@ -15,6 +15,8 @@ export interface Risk {
 
 export interface Building extends Risk {
   source?: MarketSource;
+  riskSource?: MarketSource | null;
+  largeBuySource?: MarketSource | null;
   id: string;
   pool: string;
   token: string;

@@ -25,8 +25,12 @@ export class DataCache {
     this.storage = storage;
   }
 
-  async get<T>(key: string, freshSeconds: number, keepSeconds: number, load: () => Promise<T>): Promise<Hit<T>> {
-    const entry = await this.lookup(key);
+  async get<T>(
+    key: string, freshSeconds: number, keepSeconds: number, load: () => Promise<T>,
+    accept?: (value: T) => boolean,
+  ): Promise<Hit<T>> {
+    const cached = await this.lookup(key);
+    const entry = cached && (!accept || accept(cached.value as T)) ? cached : undefined;
     if (entry && (entry.freshUntil > Date.now() || (this.retryAt.get(key) ?? 0) > Date.now())) {
       return { value: entry.value as T, stale: entry.freshUntil <= Date.now() };
     }

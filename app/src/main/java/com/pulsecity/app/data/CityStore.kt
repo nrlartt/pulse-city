@@ -425,13 +425,7 @@ class CityStore private constructor(private val context: Context) {
     }
 
     private fun updateDistrictBuildings(buildings: List<CityBuilding>) {
-        val city = snapshot.value
-        val cityBuildings = city?.buildings.orEmpty().map { building ->
-            if (building.marketSource == null && city?.marketSource != null) {
-                building.copy(marketSource = city.marketSource)
-            } else building
-        }
-        val candidates = (buildings + cityBuildings).distinctBy(CityBuilding::token)
+        val candidates = (buildings + snapshot.value?.buildings.orEmpty()).distinctBy(CityBuilding::token)
         mutableDistrictBuildings.value = district.value.tokens.mapNotNull { token ->
             candidates.firstOrNull { it.token == token }
         }
@@ -450,13 +444,16 @@ class CityStore private constructor(private val context: Context) {
     }
 }
 
-private fun JSONObject.toRadarCatalog(cached: Boolean) = RadarCatalog(
-    pools = getJSONArray("buildings").toBuildings(MAX_RADAR_POOLS),
-    source = MarketSource.parse(optString("source")),
-    ready = true,
-    cached = cached,
-    updatedAt = getString("updatedAt"),
-)
+private fun JSONObject.toRadarCatalog(cached: Boolean): RadarCatalog {
+    val provider = MarketSource.parse(optString("source"))
+    return RadarCatalog(
+        pools = getJSONArray("buildings").toBuildings(MAX_RADAR_POOLS, provider),
+        source = provider,
+        ready = true,
+        cached = cached,
+        updatedAt = getString("updatedAt"),
+    )
+}
 
 class CityRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {

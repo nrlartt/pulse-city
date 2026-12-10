@@ -97,8 +97,8 @@ internal class CityRenderer(context: Context, private val wallpaper: Boolean) {
             buildings.update(newGeometry.buildings)
             beacons.update(newGeometry.beacons)
             particles.update(newGeometry.sparks)
-            activity?.update(input.snapshot, newGeometry.picks, input.reduceMotion, elapsed)
-            if (wallpaper) updatePlatformCredit(input.snapshot?.let(PlatformCredit::source))
+            activity?.update(input.snapshot, newGeometry.picks, newGeometry.activity, elapsed)
+            if (wallpaper) updatePlatformCredit(newGeometry.credit)
             preparedFor = input
             geometry = newGeometry
         }

@@ -68,6 +68,21 @@ internal object BuildingActivity {
         }
     }
 
+    fun forScene(
+        snapshot: CitySnapshot, visiblePools: Set<String>, watchedPools: Set<String>, now: Instant = Instant.now(),
+    ): List<BuildingSignal> {
+        val watchedSnapshot = snapshot.copy(buildings = snapshot.buildings.filter { it.pool in watchedPools })
+        val district = select(watchedSnapshot, now, limit = watchedPools.size)
+        val districtPools = district.mapTo(HashSet(), BuildingSignal::pool)
+        val market = select(snapshot, now).filterNot { it.pool in districtPools }
+        return buildList {
+            for (index in 0 until maxOf(district.size, market.size)) {
+                district.getOrNull(index)?.let(::add)
+                market.getOrNull(index)?.takeIf { it.pool in visiblePools }?.let(::add)
+            }
+        }
+    }
+
     /** Unix milliseconds. A renderer can stop an expired effect without waiting for another snapshot. */
     fun expiresAt(snapshot: CitySnapshot, signal: BuildingSignal): Long {
         val observedAt = instantOrNull(snapshot.updatedAt) ?: return 0L
@@ -94,7 +109,8 @@ internal object BuildingActivity {
         source: MarketSource?,
     ): List<BuildingSignal> = buildList {
         fun signal(kind: BuildingSignalKind, label: String, strength: Float, timestamp: Instant = observedAt) {
-            add(BuildingSignal(pool.pool, pool.token, pool.symbol, kind, label, strength, timestamp.toString(), source))
+            val provider = if (kind == BuildingSignalKind.LargeBuy) pool.largeBuySource ?: source else source
+            add(BuildingSignal(pool.pool, pool.token, pool.symbol, kind, label, strength, timestamp.toString(), provider))
         }
 
         val buy = pool.largeBuyUsd
